@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:theme="@style/AppTheme" android:label="BoardAssistant" android:allowBackup="false" android:supportsRtl="true">
@@ -9,7 +10,9 @@
         </activity>
         <activity android:name=".EngineSettingsActivity" android:exported="false" />
         <service android:name=".capture.ScreenCaptureService" android:foregroundServiceType="mediaProjection" android:exported="false" />
-        <service android:name=".service.FloatingMenuService" android:exported="false" />
+        <service android:name=".service.FloatingMenuService" android:foregroundServiceType="specialUse" android:exported="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="persistent_read_only_board_overlay" />
+        </service>
         <service android:name=".service.BoardOverlayService" android:exported="false" />
         <service android:name=".service.ForegroundAppService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

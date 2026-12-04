@@ -1,10 +1,15 @@
 package com.rin4803.boardassistant.service
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.os.Build
 import android.view.*
 import android.widget.*
 import kotlin.math.abs
@@ -22,6 +27,7 @@ class FloatingMenuService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        startAssistantNotification()
         scanOn = prefs.getBoolean("scan_on", false)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val bubbleX = prefs.getInt("bubble_x", 18.dp())
@@ -30,6 +36,32 @@ class FloatingMenuService : Service() {
         bubble = TextView(this).apply { text = "♞"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = bubbleBackground() }
         makeDraggable(bubble, bubbleParams!!, "bubble_x", "bubble_y") { togglePanel() }
         wm.addView(bubble, bubbleParams)
+    }
+
+    private fun startAssistantNotification() {
+        val channelId = "assistant_status"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "BoardAssistant status", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "สถานะการอ่านกระดานและเมนูลอยแบบออฟไลน์"
+                setShowBadge(false)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        val launch = PendingIntent.getActivity(
+            this, 10, Intent(this, com.rin4803.boardassistant.MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val depth = getSharedPreferences("analysis_settings", MODE_PRIVATE).getInt("depth", 6)
+        val notification = Notification.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("BoardAssistant active")
+            .setContentText("Depth: $depth | Following the board")
+            .setSubText("กำลังแสดงทับแอปอื่นๆ")
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setContentIntent(launch)
+            .build()
+        startForeground(71, notification)
     }
 
     private fun togglePanel() {

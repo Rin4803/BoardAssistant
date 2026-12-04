@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         status = TextView(this).apply { text = "แอปที่อยู่ด้านหน้า: ยังไม่ได้เปิด Accessibility Service"; setTextColor(0xFFFFFFFF.toInt()); setPadding(0,8,0,16) }; root.addView(status)
         root.addView(button("เปิดสิทธิ์ตรวจจับแอปที่อยู่ด้านหน้า") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         root.addView(button("อนุญาตเมนูลอยเหนือแอปอื่น") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) })
-        root.addView(button("เริ่มเมนูลอยและ Auto Detect") { if (Settings.canDrawOverlays(this)) { startService(Intent(this, FloatingMenuService::class.java)); startService(Intent(this, BoardOverlayService::class.java)) } else Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show() })
+        root.addView(button("เริ่มเมนูลอยและ Auto Detect") { if (Settings.canDrawOverlays(this)) { startForegroundService(Intent(this, FloatingMenuService::class.java)); startService(Intent(this, BoardOverlayService::class.java)) } else Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show() })
         root.addView(button("ตั้งค่า engine และการวิเคราะห์") { startActivity(Intent(this, EngineSettingsActivity::class.java)) })
         root.addView(button("เริ่มอ่านหน้าจอ") { requestCapture() })
         root.addView(button("หยุดบริการและเมนูลอย") { stopService(Intent(this, ScreenCaptureService::class.java)); stopService(Intent(this, FloatingMenuService::class.java)); stopService(Intent(this, BoardOverlayService::class.java)) })
