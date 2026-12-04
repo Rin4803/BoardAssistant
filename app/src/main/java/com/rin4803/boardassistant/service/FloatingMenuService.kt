@@ -65,14 +65,14 @@ class FloatingMenuService : Service() {
     }
 
     private fun togglePanel() {
-        if (expanded) { panel?.let { wm.removeView(it) }; panel = null; panelParams = null; expanded = false; return }
+        if (expanded) { try { panel?.let { wm.removeViewImmediate(it) } } catch (_: RuntimeException) {}; panel = null; panelParams = null; expanded = false; return }
         showPanel(); expanded = true
     }
 
     private fun showPanel() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18.dp(), 4.dp(), 18.dp(), 14.dp()); background = rounded(0xFF211A4B.toInt(), Color.TRANSPARENT, 24) }
-        val handle = TextView(this).apply { text = "━━━━"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFF8C80C0.toInt()); setPadding(0, 0, 0, 4.dp()) }
-        box.addView(handle, LinearLayout.LayoutParams(-1, 28.dp()))
+        val handle = TextView(this).apply { text = "━━━━  ลากเพื่อย้ายเมนู  ━━━━"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFFB7A9F5.toInt()); setPadding(0, 0, 0, 4.dp()); isClickable = true }
+        box.addView(handle, LinearLayout.LayoutParams(-1, 48.dp()))
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply { text = "BoardAssistant\nกำลังอ่านหน้าจอ"; textSize = 15f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(actionButton("Ⅱ") { setScan(false) })
@@ -94,7 +94,8 @@ class FloatingMenuService : Service() {
         box.addView(status)
 
         val x = prefs.getInt("panel_x", 10.dp()); val y = prefs.getInt("panel_y", 150.dp())
-        panelParams = WindowManager.LayoutParams(350.dp(), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity = Gravity.TOP or Gravity.END; this.x = x; this.y = y }
+        val panelWidth = minOf(350.dp(), (resources.displayMetrics.widthPixels - 16.dp()).coerceAtLeast(240.dp()))
+        panelParams = WindowManager.LayoutParams(panelWidth, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity = Gravity.TOP or Gravity.END; this.x = x.coerceAtLeast(0); this.y = y.coerceAtLeast(0) }
         panel = box
         makeDraggable(handle, panelParams!!, "panel_x", "panel_y") { }
         wm.addView(box, panelParams)
@@ -122,8 +123,15 @@ class FloatingMenuService : Service() {
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = params.x; startY = params.y; true }
-                MotionEvent.ACTION_MOVE -> { params.x = (startX + downX - event.rawX).roundToInt(); params.y = (startY + event.rawY - downY).roundToInt(); wm.updateViewLayout(view, params); true }
-                MotionEvent.ACTION_UP -> { val moved = abs(event.rawX - downX) > 12 || abs(event.rawY - downY) > 12; prefs.edit().putInt(xKey, params.x).putInt(yKey, params.y).apply(); if (!moved) tap(); true }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxX = (resources.displayMetrics.widthPixels - 48.dp()).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - 72.dp()).coerceAtLeast(0)
+                    params.x = (startX + downX - event.rawX).roundToInt().coerceIn(0, maxX)
+                    params.y = (startY + event.rawY - downY).roundToInt().coerceIn(0, maxY)
+                    try { wm.updateViewLayout(view, params) } catch (_: RuntimeException) { /* keep the service alive if Android detaches the overlay during a gesture */ }
+                    true
+                }
+                MotionEvent.ACTION_UP -> { val moved = abs(event.rawX - downX) > 12 || abs(event.rawY - downY) > 12; try { prefs.edit().putInt(xKey, params.x).putInt(yKey, params.y).apply() } catch (_: RuntimeException) {}; if (!moved) tap(); true }
                 else -> true
             }
         }
@@ -131,7 +139,7 @@ class FloatingMenuService : Service() {
     private fun bubbleBackground() = rounded(0xFF251B5A.toInt(), 0xFFA78BFA.toInt(), 30)
     private fun rounded(color: Int, stroke: Int, radius: Int) = GradientDrawable().apply { setColor(color); if (stroke != Color.TRANSPARENT) setStroke(1.dp(), stroke); cornerRadius = radius.dp().toFloat() }
     private fun Int.dp() = (this * resources.displayMetrics.density).roundToInt()
-    override fun onDestroy() { panel?.let { wm.removeView(it) }; if (::bubble.isInitialized) wm.removeView(bubble); super.onDestroy() }
+    override fun onDestroy() { try { panel?.let { wm.removeViewImmediate(it) } } catch (_: RuntimeException) {}; try { if (::bubble.isInitialized) wm.removeViewImmediate(bubble) } catch (_: RuntimeException) {}; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
     companion object { const val ACTION_SCAN = "com.rin4803.boardassistant.SCAN" }
 }
