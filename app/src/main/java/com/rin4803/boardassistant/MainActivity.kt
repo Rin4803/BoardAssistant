@@ -20,7 +20,7 @@ class MainActivity : Activity() {
         override fun onReceive(c: Context?, i: Intent?) {
             when (i?.action) {
                 ForegroundAppService.ACTION_FOREGROUND_APP -> status.text = "แอปที่อยู่ด้านหน้า: ${i.getStringExtra("label")}\nแพ็กเกจ: ${i.getStringExtra("package")}\nอ่านเนื้อหา: ${i.getStringExtra("contentSummary")?.take(180) ?: "ยังไม่มี"}"
-                ScreenCaptureService.ACTION_BOARD -> board.text = "ผลอ่านกระดาน ${i.getIntExtra("size", 8)}×${i.getIntExtra("size", 8)} | ความมั่นใจ %.0f%%\n%s".format(i.getFloatExtra("confidence", 0f)*100, i.getStringExtra("grid") ?: "")
+                ScreenCaptureService.ACTION_BOARD -> board.text = "ผลอ่านกระดาน ${i.getIntExtra("size", 8)}×${i.getIntExtra("size", 8)} | ความมั่นใจ %.0f%% | ภาพนิ่ง ${i.getIntExtra("stableFrames", 0)} เฟรม\nหมาก: ${if (i.getBooleanExtra("piecesComplete", false)) "อ่านครบ %.0f%%".format(i.getFloatExtra("piecesConfidence", 0f) * 100) else "ยังอ่านไม่ครบ (${i.getIntExtra("unknownSquares", 64)} ช่อง)"}\n${i.getStringExtra("pieces") ?: ""}\n${i.getStringExtra("grid") ?: ""}".format(i.getFloatExtra("confidence", 0f)*100)
             }
         }
     }
