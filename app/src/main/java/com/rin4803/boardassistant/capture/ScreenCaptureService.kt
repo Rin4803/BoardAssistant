@@ -8,12 +8,18 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.graphics.RectF
 import com.rin4803.boardassistant.vision.BoardAnalyzer
+import com.rin4803.boardassistant.vision.AutoBoardDetector
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var width = 0; private var height = 0
+    private var detectedRect: RectF? = null
+    private var detectedGrid = 8
+    private var detectedConfidence = 0f
+    private var lastDetectAt = 0L
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel(); startForeground(41, notification())
         if (intent?.hasExtra("resultCode") == true) startCapture(intent)
@@ -27,8 +33,15 @@ class ScreenCaptureService : Service() {
         projection!!.createVirtualDisplay("BoardAssistant", width, height, resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, null)
         reader!!.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.use { image ->
             val plane = image.planes[0]; val buffer = plane.buffer; val bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-            bmp.copyPixelsFromBuffer(buffer); val result = BoardAnalyzer.analyze(bmp)
-            sendBroadcast(Intent(ACTION_BOARD).setPackage(packageName).putExtra("size", result.size).putExtra("confidence", result.confidence).putExtra("grid", result.cells.flatten().joinToString(",")))
+            bmp.copyPixelsFromBuffer(buffer)
+            if (SystemClock.elapsedRealtime() - lastDetectAt > 1500L || detectedRect == null) {
+                AutoBoardDetector.detect(bmp)?.let { d -> detectedRect = d.rect; detectedGrid = d.gridSize; detectedConfidence = d.confidence }
+                lastDetectAt = SystemClock.elapsedRealtime()
+            }
+            val r = detectedRect
+            val result = if (r != null) BoardAnalyzer.analyze(bmp, r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt(), detectedGrid) else null
+            val out = Intent(ACTION_BOARD).setPackage(packageName).putExtra("size", result?.size ?: 0).putExtra("confidence", result?.confidence ?: 0f).putExtra("detectionConfidence", detectedConfidence).putExtra("left", r?.left ?: -1f).putExtra("top", r?.top ?: -1f).putExtra("right", r?.right ?: -1f).putExtra("bottom", r?.bottom ?: -1f).putExtra("grid", result?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
+            sendBroadcast(out)
             bmp.recycle()
         } }, Handler(Looper.getMainLooper()))
     }

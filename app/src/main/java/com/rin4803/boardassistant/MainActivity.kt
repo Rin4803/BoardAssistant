@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.widget.*
 import com.rin4803.boardassistant.capture.ScreenCaptureService
 import com.rin4803.boardassistant.service.ForegroundAppService
+import com.rin4803.boardassistant.service.FloatingMenuService
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -28,8 +29,10 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text = "BoardAssistant\nอ่านหน้าจอและกระดานแบบออฟไลน์"; textSize = 22f; setTextColor(0xFF10B981.toInt()); setPadding(0,0,0,20) })
         status = TextView(this).apply { text = "แอปที่อยู่ด้านหน้า: ยังไม่ได้เปิด Accessibility Service"; setTextColor(0xFFFFFFFF.toInt()); setPadding(0,8,0,16) }; root.addView(status)
         root.addView(button("เปิดสิทธิ์ตรวจจับแอปที่อยู่ด้านหน้า") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        root.addView(button("อนุญาตเมนูลอยเหนือแอปอื่น") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) })
+        root.addView(button("เริ่มเมนูลอย BoardAssistant") { if (Settings.canDrawOverlays(this)) startService(Intent(this, FloatingMenuService::class.java)) else Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show() })
         root.addView(button("เริ่มอ่านหน้าจอ") { requestCapture() })
-        root.addView(button("หยุดอ่านหน้าจอ") { stopService(Intent(this, ScreenCaptureService::class.java)) })
+        root.addView(button("หยุดบริการและเมนูลอย") { stopService(Intent(this, ScreenCaptureService::class.java)); stopService(Intent(this, FloatingMenuService::class.java)) })
         root.addView(TextView(this).apply { text = "ผลวิเคราะห์กริด (ต้นแบบ):"; setTextColor(0xFFFFFFFF.toInt()); setPadding(0,20,0,8) })
         board = TextView(this).apply { text = "ยังไม่มีภาพหน้าจอ"; setTextColor(0xFFCBD5E1.toInt()); gravity = Gravity.TOP; setTextIsSelectable(true) }; root.addView(board, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
