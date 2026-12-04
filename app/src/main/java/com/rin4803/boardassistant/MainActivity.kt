@@ -11,6 +11,7 @@ import com.rin4803.boardassistant.capture.ScreenCaptureService
 import com.rin4803.boardassistant.service.ForegroundAppService
 import com.rin4803.boardassistant.service.FloatingMenuService
 import com.rin4803.boardassistant.service.BoardOverlayService
+import com.rin4803.boardassistant.engine.EnginePack
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -23,7 +24,7 @@ class MainActivity : Activity() {
             }
         }
     }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); buildUi(); registerReceiver(receiver, android.content.IntentFilter().apply { addAction(ForegroundAppService.ACTION_FOREGROUND_APP); addAction(ScreenCaptureService.ACTION_BOARD) }, RECEIVER_NOT_EXPORTED) }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); buildUi(); registerReceiver(receiver, android.content.IntentFilter().apply { addAction(ForegroundAppService.ACTION_FOREGROUND_APP); addAction(ScreenCaptureService.ACTION_BOARD) }, RECEIVER_NOT_EXPORTED); Thread { val engine = EnginePack.installStockfish(this); runOnUiThread { status.text = if (engine != null) "Stockfish 19: พร้อมใช้งานออฟไลน์\nเลือกแอปเกมแล้วเริ่มอ่านกระดาน" else "Stockfish: ยังติดตั้งไม่สำเร็จ\nตรวจสอบพื้นที่ว่างในเครื่อง" } }.start() }
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,32,32,24); setBackgroundColor(0xFF0F172A.toInt()) }
         fun button(text: String, action: () -> Unit) = Button(this).apply { this.text = text; setOnClickListener { action() } }
