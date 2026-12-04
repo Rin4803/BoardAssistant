@@ -7,46 +7,99 @@ import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.view.*
 import android.widget.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class FloatingMenuService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var bubble: TextView
     private var panel: LinearLayout? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var panelParams: WindowManager.LayoutParams? = null
     private var expanded = false
-    private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
-    private lateinit var bubbleParams: WindowManager.LayoutParams
+    private var scanOn = false
+    private val prefs by lazy { getSharedPreferences("floating_menu", MODE_PRIVATE) }
 
     override fun onCreate() {
-        super.onCreate(); wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        bubbleParams = WindowManager.LayoutParams(58.dp(), 58.dp(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity = Gravity.TOP or Gravity.END; x = 18.dp(); y = 180.dp() }
-        bubble = TextView(this).apply { text = "♞"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = bg(0xFF251B5A.toInt(), 0xFFA78BFA.toInt(), 30) }
-        bubble.setOnTouchListener { _, e ->
-            when (e.action) { MotionEvent.ACTION_DOWN -> { downX=e.rawX; downY=e.rawY; startX=bubbleParams.x; startY=bubbleParams.y; true }
-                MotionEvent.ACTION_UP -> { if (kotlin.math.abs(e.rawX-downX)<12 && kotlin.math.abs(e.rawY-downY)<12) toggle(); true }
-                MotionEvent.ACTION_MOVE -> { bubbleParams.x = (startX + downX - e.rawX).roundToInt(); bubbleParams.y = (startY + e.rawY - downY).roundToInt(); wm.updateViewLayout(bubble,bubbleParams); true }
-                else -> true }
-        }
+        super.onCreate()
+        scanOn = prefs.getBoolean("scan_on", false)
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val bubbleX = prefs.getInt("bubble_x", 18.dp())
+        val bubbleY = prefs.getInt("bubble_y", 180.dp())
+        bubbleParams = WindowManager.LayoutParams(58.dp(), 58.dp(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity = Gravity.TOP or Gravity.END; x = bubbleX; y = bubbleY }
+        bubble = TextView(this).apply { text = "♞"; textSize = 27f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = bubbleBackground() }
+        makeDraggable(bubble, bubbleParams!!, "bubble_x", "bubble_y") { togglePanel() }
         wm.addView(bubble, bubbleParams)
     }
-    private fun toggle() { if (expanded) { panel?.let { wm.removeView(it) }; panel=null; expanded=false } else { showPanel(); expanded=true } }
-    private fun showPanel() {
-        val box = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(18.dp(),16.dp(),18.dp(),14.dp()); background=bg(0xFF211A4B.toInt(), Color.TRANSPARENT, 24) }
-        val header = LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        header.addView(TextView(this).apply { text="BoardAssistant\nกำลังสแกน"; textSize=16f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(button("Ⅱ") { sendScan(false) }); header.addView(button("×") { toggle() }); box.addView(header)
-        val row1=LinearLayout(this); row1.addView(tile("↗\nArrows")); row1.addView(tile("⚖\nEval bar")); row1.addView(tile("♢\nThreats")); row1.addView(tile("♧\nTeacher")); box.addView(row1)
-        val row2=LinearLayout(this); row2.addView(tile("◌\nHide") { toggle() }); row2.addView(tile("⚑\nReport")); row2.addView(tile("▶\nScan") { sendScan(true) }); box.addView(row2)
-        val info=TextView(this).apply { text="\nAuto Detect: กำลังค้นหาตาราง 8×8/10×10\nอ่านอย่างเดียว • ไม่ควบคุมเกม"; textSize=12f; setTextColor(0xFFD8D0FF.toInt()) }; box.addView(info)
-        val p=WindowManager.LayoutParams(330.dp(), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity=Gravity.TOP or Gravity.END; x=10.dp(); y=150.dp() }
-        panel=box; wm.addView(box,p)
+
+    private fun togglePanel() {
+        if (expanded) { panel?.let { wm.removeView(it) }; panel = null; panelParams = null; expanded = false; return }
+        showPanel(); expanded = true
     }
-    private fun tile(label:String, action:()->Unit = {}) = Button(this).apply { text=label; textSize=11f; isAllCaps=false; setTextColor(Color.WHITE); background=bg(0xFF302668.toInt(),Color.TRANSPARENT,16); setOnClickListener{action()}; layoutParams=LinearLayout.LayoutParams(0,70.dp(),1f).apply { setMargins(4.dp(),6.dp(),4.dp(),0) } }
-    private fun button(t:String, action:()->Unit) = TextView(this).apply { text=t; textSize=18f; gravity=Gravity.CENTER; setTextColor(Color.WHITE); setPadding(12.dp(),0,12.dp(),0); setOnClickListener{action()} }
-    private fun bg(color:Int, stroke:Int, radius:Int)=GradientDrawable().apply { setColor(color); if(stroke!=Color.TRANSPARENT)setStroke(1.dp(),stroke); cornerRadius=radius.dp().toFloat() }
-    private fun sendScan(on:Boolean)=sendBroadcast(Intent(ACTION_SCAN).setPackage(packageName).putExtra("enabled",on))
-    private fun Int.dp()=(this*resources.displayMetrics.density).roundToInt()
-    override fun onDestroy(){ panel?.let{wm.removeView(it)}; if(::bubble.isInitialized)wm.removeView(bubble); super.onDestroy() }
-    override fun onBind(intent:Intent?):IBinder?=null
-    companion object { const val ACTION_SCAN="com.rin4803.boardassistant.SCAN" }
+
+    private fun showPanel() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18.dp(), 4.dp(), 18.dp(), 14.dp()); background = rounded(0xFF211A4B.toInt(), Color.TRANSPARENT, 24) }
+        val handle = TextView(this).apply { text = "━━━━"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(0xFF8C80C0.toInt()); setPadding(0, 0, 0, 4.dp()) }
+        box.addView(handle, LinearLayout.LayoutParams(-1, 28.dp()))
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply { text = "BoardAssistant\nกำลังอ่านหน้าจอ"; textSize = 15f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(actionButton("Ⅱ") { setScan(false) })
+        header.addView(actionButton("×") { togglePanel() })
+        box.addView(header)
+
+        val row1 = LinearLayout(this)
+        row1.addView(toggleTile("↗\nArrows", "arrows_on", true))
+        row1.addView(toggleTile("⚖\nEval bar", "eval_on", false))
+        row1.addView(toggleTile("♢\nThreats", "threats_on", false))
+        row1.addView(toggleTile("♧\nTeacher", "teacher_on", false))
+        box.addView(row1)
+        val row2 = LinearLayout(this)
+        row2.addView(toggleTile("◌\nHide", "hide_on", false) { togglePanel() })
+        row2.addView(toggleTile("⚑\nReport", "report_on", false))
+        row2.addView(toggleTile("▶\nScan", "scan_on", false) { setScan(!scanOn) })
+        box.addView(row2)
+        val status = TextView(this).apply { textSize = 12f; setTextColor(0xFFD8D0FF.toInt()); setPadding(0, 12.dp(), 0, 0); tag = "status"; text = statusText() }
+        box.addView(status)
+
+        val x = prefs.getInt("panel_x", 10.dp()); val y = prefs.getInt("panel_y", 150.dp())
+        panelParams = WindowManager.LayoutParams(350.dp(), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, -3).apply { gravity = Gravity.TOP or Gravity.END; this.x = x; this.y = y }
+        panel = box
+        makeDraggable(handle, panelParams!!, "panel_x", "panel_y") { }
+        wm.addView(box, panelParams)
+    }
+
+    private fun toggleTile(label: String, key: String, initial: Boolean, action: (() -> Unit)? = null): Button {
+        val enabled = prefs.getBoolean(key, initial)
+        val button = Button(this).apply { textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE); setPadding(2.dp(), 0, 2.dp(), 0); layoutParams = LinearLayout.LayoutParams(0, 72.dp(), 1f).apply { setMargins(4.dp(), 6.dp(), 4.dp(), 0) } }
+        fun render(on: Boolean) { button.text = label + if (on) "\nON" else "\nOFF"; button.background = rounded(if (on) 0xFF9B83F5.toInt() else 0xFF302668.toInt(), Color.TRANSPARENT, 16) }
+        render(enabled)
+        button.setOnClickListener {
+            val next = !prefs.getBoolean(key, initial); prefs.edit().putBoolean(key, next).apply(); render(next); action?.invoke(); updateStatus()
+        }
+        return button
+    }
+
+    private fun updateStatus() { val tv = panel?.findViewWithTag<TextView>("status"); tv?.text = statusText() }
+    private fun statusText() = "Auto Detect: ${if (scanOn) "กำลังค้นหากระดาน" else "หยุดอยู่"}\nแตะปุ่มเพื่อดู ON/OFF • ลากแถบด้านบนเพื่อย้ายเมนู\nอ่านอย่างเดียว • ไม่ควบคุมเกม"
+    private fun setScan(value: Boolean) { scanOn = value; prefs.edit().putBoolean("scan_on", value).apply(); sendBroadcast(Intent(ACTION_SCAN).setPackage(packageName).putExtra("enabled", value)); updateStatus() }
+
+    private fun actionButton(label: String, action: () -> Unit) = TextView(this).apply { text = label; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(12.dp(), 0, 12.dp(), 0); setOnClickListener { action() } }
+
+    private fun makeDraggable(view: View, params: WindowManager.LayoutParams, xKey: String, yKey: String, tap: () -> Unit) {
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = params.x; startY = params.y; true }
+                MotionEvent.ACTION_MOVE -> { params.x = (startX + downX - event.rawX).roundToInt(); params.y = (startY + event.rawY - downY).roundToInt(); wm.updateViewLayout(view, params); true }
+                MotionEvent.ACTION_UP -> { val moved = abs(event.rawX - downX) > 12 || abs(event.rawY - downY) > 12; prefs.edit().putInt(xKey, params.x).putInt(yKey, params.y).apply(); if (!moved) tap(); true }
+                else -> true
+            }
+        }
+    }
+    private fun bubbleBackground() = rounded(0xFF251B5A.toInt(), 0xFFA78BFA.toInt(), 30)
+    private fun rounded(color: Int, stroke: Int, radius: Int) = GradientDrawable().apply { setColor(color); if (stroke != Color.TRANSPARENT) setStroke(1.dp(), stroke); cornerRadius = radius.dp().toFloat() }
+    private fun Int.dp() = (this * resources.displayMetrics.density).roundToInt()
+    override fun onDestroy() { panel?.let { wm.removeView(it) }; if (::bubble.isInitialized) wm.removeView(bubble); super.onDestroy() }
+    override fun onBind(intent: Intent?): IBinder? = null
+    companion object { const val ACTION_SCAN = "com.rin4803.boardassistant.SCAN" }
 }
