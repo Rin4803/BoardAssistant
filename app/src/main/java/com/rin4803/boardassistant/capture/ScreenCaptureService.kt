@@ -25,6 +25,7 @@ import android.os.SystemClock
 import com.rin4803.boardassistant.engine.ChessPosition
 import com.rin4803.boardassistant.engine.EngineManager
 import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.service.FloatingMenuService
 import com.rin4803.boardassistant.vision.AutoBoardDetector
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
