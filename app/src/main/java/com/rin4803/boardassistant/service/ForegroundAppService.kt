@@ -75,6 +75,18 @@ class ForegroundAppService : AccessibilityService() {
         handler.removeCallbacks(screenshotLoop)
         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             handler.post(screenshotLoop)
+        } else if (!enabled) {
+            processor?.let {
+                sendBroadcast(
+                    Intent(BoardFrameProcessor.ACTION_BOARD).setPackage(packageName)
+                        .putExtra("size", 0)
+                        .putExtra("left", -1f).putExtra("top", -1f)
+                        .putExtra("right", -1f).putExtra("bottom", -1f)
+                        .putExtra("piecesComplete", false)
+                        .putExtra("unknownSquares", 0)
+                        .putExtra("analysisStatus", "หยุดอ่านหน้าจอแล้ว")
+                )
+            }
         }
     }
 
