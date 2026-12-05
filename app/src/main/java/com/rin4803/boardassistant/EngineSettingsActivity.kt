@@ -33,6 +33,8 @@ class EngineSettingsActivity : Activity() {
     private lateinit var checkersRuleSection: LinearLayout
     private lateinit var engineSection: LinearLayout
     private lateinit var availability: TextView
+    private lateinit var chessDescription: TextView
+    private lateinit var checkersDescription: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +96,7 @@ class EngineSettingsActivity : Activity() {
             prefs.edit().putString(GameRules.KEY_CHESS_VARIANT, GameRules.chessVariants[index].id).apply()
             refreshSections()
         }
-        addDescription(chessRuleSection, GameRules.chessVariants.first { it.id == savedChessVariant }.description)
+        chessDescription = addDescription(chessRuleSection, GameRules.chessVariants.first { it.id == savedChessVariant }.description)
         page.addView(chessRuleSection)
 
         addSectionTitle(checkersRuleSection, "กติกาหมากฮอส")
@@ -108,7 +110,7 @@ class EngineSettingsActivity : Activity() {
             prefs.edit().putString(GameRules.KEY_CHECKERS_VARIANT, GameRules.checkersVariants[index].id).apply()
             refreshSections()
         }
-        addDescription(checkersRuleSection, GameRules.checkersVariants.first { it.id == savedCheckersVariant }.description)
+        checkersDescription = addDescription(checkersRuleSection, GameRules.checkersVariants.first { it.id == savedCheckersVariant }.description)
         page.addView(checkersRuleSection)
 
         availability = TextView(this).apply {
@@ -150,6 +152,21 @@ class EngineSettingsActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
             })
         })
+
+        addSectionTitle(engineSection, "ฝั่งที่ฉันเล่น")
+        val sideOptions = listOf(
+            "auto" to "อัตโนมัติ",
+            "white" to "ขาว",
+            "black" to "ดำ"
+        )
+        val savedSide = prefs.getString("player_side", "auto")
+        addSpinner(
+            engineSection,
+            sideOptions.map { it.second },
+            sideOptions.indexOfFirst { it.first == savedSide }.coerceAtLeast(0)
+        ) { index ->
+            prefs.edit().putString("player_side", sideOptions[index].first).apply()
+        }
 
         addSectionTitle(engineSection, "ตัวเลือก")
         engineSection.addView(option("แสดงคำแนะนำเฉพาะตาของเรา", "our_side_only", true))
@@ -208,6 +225,8 @@ class EngineSettingsActivity : Activity() {
         checkersRuleSection.visibility = if (mode == GameRules.MODE_CHECKERS) View.VISIBLE else View.GONE
         val supported = GameRules.supportsCurrentAnalysis(prefs)
         engineSection.visibility = if (supported) View.VISIBLE else View.GONE
+        chessDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHESS).description
+        checkersDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHECKERS).description
         availability.text = GameRules.analysisAvailability(prefs)
         availability.setTextColor(if (supported) 0xFF9EE7BC.toInt() else 0xFFFFD891.toInt())
         availability.background = rounded(if (supported) 0xFF1D392F.toInt() else 0xFF352B28.toInt(), 14)
@@ -223,13 +242,15 @@ class EngineSettingsActivity : Activity() {
         })
     }
 
-    private fun addDescription(parent: LinearLayout, message: String) {
-        parent.addView(TextView(this).apply {
+    private fun addDescription(parent: LinearLayout, message: String): TextView {
+        val description = TextView(this).apply {
             text = message
             textSize = 13f
             setTextColor(mutedColor)
             setPadding(0, 3.dp(), 0, 8.dp())
-        })
+        }
+        parent.addView(description)
+        return description
     }
 
     private fun addSpinner(
