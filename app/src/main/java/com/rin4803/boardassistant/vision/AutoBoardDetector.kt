@@ -10,7 +10,7 @@ import kotlin.math.min
 object AutoBoardDetector {
     data class Detection(val rect: RectF, val gridSize: Int, val confidence: Float)
 
-    fun detect(frame: Bitmap): Detection? {
+    fun detect(frame: Bitmap, preferredGridSize: Int? = null): Detection? {
         if (frame.width < 240 || frame.height < 240) return null
         val scale = min(1f, 720f / max(frame.width, frame.height))
         val small = if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true) else frame
@@ -24,7 +24,8 @@ object AutoBoardDetector {
             while (side <= maxSide) {
                 val step = max(12, side / 12)
                 for (top in 0..(small.height - side) step step) for (left in 0..(small.width - side) step step) {
-                    for (grid in intArrayOf(8, 10)) {
+                    val gridSizes = if (preferredGridSize == 8 || preferredGridSize == 10) intArrayOf(preferredGridSize) else intArrayOf(8, 10)
+                    for (grid in gridSizes) {
                             val textureScore = scoreGrid(small, left, top, side, grid)
                             val widthRatio = side.toFloat() / min(small.width, small.height).toFloat()
                             val horizontalEdge = if (left <= step || left + side >= small.width - step) 1f else 0f
