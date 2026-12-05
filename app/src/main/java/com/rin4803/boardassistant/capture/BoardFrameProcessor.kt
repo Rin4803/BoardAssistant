@@ -37,7 +37,7 @@ class BoardFrameProcessor(private val context: Context) {
             val gameMode = GameRules.mode(preferences)
             val ruleId = GameRules.variantId(preferences, gameMode)
             val rule = GameRules.selectedOption(preferences, gameMode)
-            val ruleToken = "$gameMode/$ruleId"
+            val ruleToken = "$gameMode/$ruleId/${preferences.getString("player_side", "auto")}/${preferences.getString("side_to_move", "auto")}"
 
             // Re-detect immediately after the user changes game type or board dimensions.
             if (lastRuleToken != ruleToken) {
