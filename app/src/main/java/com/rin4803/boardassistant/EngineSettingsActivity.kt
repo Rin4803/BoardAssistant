@@ -185,7 +185,6 @@ class EngineSettingsActivity : Activity() {
             prefs.edit().putString("player_side", sideOptions[index].first).apply()
         }
         analysisSection.addView(option("แสดงตัวเลือก 3 ตาที่ดีที่สุด", "top3", false))
-        analysisSection.addView(option("รอภาพนิ่งก่อนอ่านกระดาน", "stable_frame", true))
         page.addView(analysisSection, sectionParams(8))
 
         displayHeader = expandableHeader(
@@ -199,10 +198,10 @@ class EngineSettingsActivity : Activity() {
         page.addView(displayHeader, sectionParams())
 
         displaySection = card()
+        displaySection.addView(description("เริ่มหรือหยุดอ่านได้จากปุ่มหลักบนหน้าแรกหรือเมนูลอย"))
         displaySection.addView(option("แสดงลูกศรคำแนะนำ", "arrows_on", true, floatingPrefs))
         displaySection.addView(option("แสดงสัญลักษณ์ตัวหมาก", "pieces_on", true, floatingPrefs))
         displaySection.addView(option("แสดงคำแนะนำเฉพาะตาของเรา", "our_side_only", true))
-        displaySection.addView(option("เปิดการอ่านกระดานอัตโนมัติ", "scan_on", true, floatingPrefs))
         page.addView(displaySection, sectionParams(8))
 
         advancedHeader = expandableHeader(
