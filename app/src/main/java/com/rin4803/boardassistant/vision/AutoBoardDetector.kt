@@ -17,13 +17,19 @@ object AutoBoardDetector {
         try {
             var best: Detection? = null
             val minSide = (small.width * 0.28f).toInt().coerceAtLeast(120)
-            val maxSide = (min(small.width, small.height) * 0.96f).toInt()
+            // Chess.com commonly renders the board edge-to-edge. Allow a candidate
+            // almost as wide as the display so a high-contrast sub-grid cannot win.
+            val maxSide = (min(small.width, small.height) * 0.995f).toInt()
             var side = minSide
             while (side <= maxSide) {
                 val step = max(12, side / 12)
                 for (top in 0..(small.height - side) step step) for (left in 0..(small.width - side) step step) {
                     for (grid in intArrayOf(8, 10)) {
-                        val score = scoreGrid(small, left, top, side, grid)
+                            val textureScore = scoreGrid(small, left, top, side, grid)
+                            val widthRatio = side.toFloat() / min(small.width, small.height).toFloat()
+                            val horizontalEdge = if (left <= step || left + side >= small.width - step) 1f else 0f
+                            val boardPrior = widthRatio * 0.16f + horizontalEdge * 0.08f
+                            val score = (textureScore + boardPrior).coerceIn(0f, 1f)
                         if (score > (best?.confidence ?: 0f)) best = Detection(
                             RectF(left / scale, top / scale, (left + side) / scale, (top + side) / scale), grid, score
                         )
