@@ -91,7 +91,7 @@ class EngineSettingsActivity : Activity() {
                 refreshSections()
             }
 
-            chessRuleSection = LinearLayout(this).apply {
+            chessRuleSection = LinearLayout(this@EngineSettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
             }
             addView(chessRuleSection)
