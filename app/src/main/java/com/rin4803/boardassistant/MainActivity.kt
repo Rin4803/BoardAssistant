@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private var receiverRegistered = false
     private var detailsExpanded = false
     private var foregroundAppLabel: String? = null
+    @Volatile private var engineInstallStarted = false
+    @Volatile private var engineReady = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -67,23 +69,15 @@ class MainActivity : Activity() {
         registerAppReceiver()
         refreshHome()
 
-        Thread {
-            val engine = EnginePack.installStockfish(this)
-            runOnUiThread {
-                if (!isFinishing && ::engineStatus.isInitialized) {
-                    engineStatus.text = if (engine != null) {
-                        "ระบบวิเคราะห์ออฟไลน์พร้อมใช้งาน"
-                    } else {
-                        "ติดตั้งระบบวิเคราะห์ไม่สำเร็จ • ตรวจสอบพื้นที่ว่าง"
-                    }
-                }
-            }
-        }.start()
+        refreshEngineAvailability()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::statusTitle.isInitialized) refreshHome()
+        if (::statusTitle.isInitialized) {
+            refreshHome()
+            refreshEngineAvailability()
+        }
     }
 
     private fun registerAppReceiver() {
@@ -259,6 +253,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshEngineAvailability() {
+        if (!::engineStatus.isInitialized) return
+        if (!GameRules.supportsCurrentAnalysis(analysisPrefs)) {
+            engineStatus.text = "ระบบวิเคราะห์พร้อมเมื่อเลือกหมากรุกสากล"
+            return
+        }
+        if (engineReady) { engineStatus.text = "ระบบวิเคราะห์พร้อมใช้งาน"; return }
+        if (engineInstallStarted) { engineStatus.text = "กำลังเตรียมระบบวิเคราะห์…"; return }
+        engineInstallStarted = true
+        engineStatus.text = "กำลังเตรียมระบบวิเคราะห์…"
+        Thread {
+            val installed = runCatching { EnginePack.installStockfish(applicationContext) }.getOrNull()
+            engineReady = installed != null
+            runOnUiThread {
+                if (!isFinishing && ::engineStatus.isInitialized && GameRules.supportsCurrentAnalysis(analysisPrefs)) {
+                    engineStatus.text = if (engineReady) "ระบบวิเคราะห์พร้อมใช้งาน" else "เตรียมระบบวิเคราะห์ไม่สำเร็จ • ตรวจสอบพื้นที่ว่าง"
+                }
+            }
+        }.apply { name = "BoardAssistantEngineSetup"; isDaemon = true }.start()
+    }
     private fun handleMainAction() {
         val active = floatingPrefs.getBoolean("assistant_active", false) || floatingPrefs.getBoolean("capture_active", false)
         val scanning = floatingPrefs.getBoolean("scan_on", true)
