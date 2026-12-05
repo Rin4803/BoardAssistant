@@ -28,7 +28,7 @@ class BoardFrameProcessor(private val context: Context) {
     private var lastRuleToken: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
-    private var analysisSequence = 0L
+    @Volatile private var analysisSequence = 0L
     @Volatile private var closed = false
 
     fun process(frame: Bitmap) {
