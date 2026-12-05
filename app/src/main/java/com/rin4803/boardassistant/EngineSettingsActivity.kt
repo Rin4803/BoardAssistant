@@ -138,8 +138,8 @@ class EngineSettingsActivity : Activity() {
         page.addView(availability, sectionParams(10))
 
         analysisHeader = expandableHeader(
-            "การวิเคราะห์ขั้นสูง",
-            "ความละเอียดการวิเคราะห์และฝั่งผู้เล่น",
+            "การวิเคราะห์",
+            "ตั้งค่าความละเอียดและฝั่งที่เล่น",
             false
         ) {
             analysisExpanded = !analysisExpanded
@@ -149,7 +149,7 @@ class EngineSettingsActivity : Activity() {
 
         analysisSection = card()
         analysisSection.addView(description("ปรับเฉพาะเมื่อจำเป็น ค่าเริ่มต้นเหมาะกับการใช้งานทั่วไป"))
-        analysisSection.addView(sectionTitle("ความลึกการวิเคราะห์"))
+        analysisSection.addView(sectionTitle("ความละเอียดการวิเคราะห์"))
         val depthLabel = TextView(this).apply {
             textSize = 14f
             setTextColor(textColor)
@@ -206,8 +206,8 @@ class EngineSettingsActivity : Activity() {
         page.addView(displaySection, sectionParams(8))
 
         advancedHeader = expandableHeader(
-            "ขั้นสูงและการแก้ปัญหา",
-            "วิธีอ่านสำรองและการจัดการเมนูลอย",
+            "ตัวเลือกเพิ่มเติม",
+            "การจับภาพสำรองและการจัดการเมนูลอย",
             false
         ) {
             advancedExpanded = !advancedExpanded
@@ -279,16 +279,16 @@ class EngineSettingsActivity : Activity() {
         analysisHeader.visibility = if (supported) View.VISIBLE else View.GONE
         analysisSection.visibility = if (supported && analysisExpanded) View.VISIBLE else View.GONE
         analysisHeader.text = expandableText(
-            "การวิเคราะห์ขั้นสูง",
-            "ความละเอียดการวิเคราะห์และฝั่งผู้เล่น",
+            "การวิเคราะห์",
+            "ตั้งค่าความละเอียดและฝั่งที่เล่น",
             analysisExpanded
         )
         displaySection.visibility = if (displayExpanded) View.VISIBLE else View.GONE
         displayHeader.text = expandableText("การแสดงผล", "ลูกศร ตัวหมาก และการอ่านกระดาน", displayExpanded)
         advancedSection.visibility = if (advancedExpanded) View.VISIBLE else View.GONE
         advancedHeader.text = expandableText(
-            "ขั้นสูงและการแก้ปัญหา",
-            "วิธีอ่านสำรองและการจัดการเมนูลอย",
+            "ตัวเลือกเพิ่มเติม",
+            "การจับภาพสำรองและการจัดการเมนูลอย",
             advancedExpanded
         )
     }
