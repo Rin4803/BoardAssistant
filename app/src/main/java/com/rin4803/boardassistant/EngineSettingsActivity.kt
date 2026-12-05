@@ -4,19 +4,20 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.service.FloatingMenuService
 
 class EngineSettingsActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("analysis_settings", MODE_PRIVATE) }
@@ -159,11 +160,6 @@ class EngineSettingsActivity : Activity() {
 
         addSectionTitle(page, "การแสดงผลและเมนูลอย")
         page.addView(option("เริ่มอ่านหน้าจออัตโนมัติ", "scan_on", true, floatingPrefs))
-        page.addView(option("เปิดเมนูลอยเมื่อกลับเข้าเกม", "floating_enabled", true, floatingPrefs).apply {
-            isEnabled = false
-            alpha = 0.65f
-            text = "ปุ่มเมนูลอยยังคงแสดงเมื่อบริการทำงาน"
-        })
         addDescription(page, "ลากปุ่ม ♞ เพื่อย้ายตำแหน่ง แตะหนึ่งครั้งเพื่อเปิดหรือปิดแผงเมนู ลากแถบด้านบนของแผงเพื่อย้ายแผงแยกจากปุ่ม")
 
         val resetButton = TextView(this).apply {
@@ -174,11 +170,8 @@ class EngineSettingsActivity : Activity() {
             background = rounded(0xFF39315D.toInt(), 14)
             setPadding(12.dp(), 14.dp(), 12.dp(), 14.dp())
             setOnClickListener {
-                floatingPrefs.edit()
-                    .remove("bubble_x").remove("bubble_y")
-                    .remove("panel_x").remove("panel_y")
-                    .apply()
-                android.widget.Toast.makeText(this@EngineSettingsActivity, "คืนค่าตำแหน่งแล้ว ปิดและเปิดเมนูลอยใหม่", android.widget.Toast.LENGTH_SHORT).show()
+                sendBroadcast(Intent(FloatingMenuService.ACTION_RESET_POSITIONS).setPackage(packageName))
+                android.widget.Toast.makeText(this@EngineSettingsActivity, "คืนค่าตำแหน่งปุ่มและแผงเมนูแล้ว", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
         page.addView(resetButton, LinearLayout.LayoutParams(-1, -2).apply {
