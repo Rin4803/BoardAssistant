@@ -132,40 +132,6 @@ class ScreenCaptureService : Service() {
         }, Handler(Looper.getMainLooper()))
     }
 
-    private fun resolvePlayerSide(
-        board: Array<CharArray>,
-        preferences: android.content.SharedPreferences
-    ): Boolean {
-        val side = preferences.getString("player_side", "auto")
-        if (side == "white") return true
-        if (side == "black") return false
-        var white = 0
-        var black = 0
-        for (row in 6..7) for (piece in board[row]) {
-            if (piece.isUpperCase()) white++
-            if (piece.isLowerCase()) black++
-        }
-        return if (white + black > 0) white >= black else true
-    }
-
-    private fun frameSignature(bitmap: Bitmap, rect: RectF, grid: Int): Long {
-        var hash = 1125899906842597L
-        val left = rect.left.toInt().coerceIn(0, bitmap.width - 1)
-        val top = rect.top.toInt().coerceIn(0, bitmap.height - 1)
-        val right = rect.right.toInt().coerceIn(left + 1, bitmap.width)
-        val bottom = rect.bottom.toInt().coerceIn(top + 1, bitmap.height)
-        val sampleGrid = grid.coerceIn(2, 10)
-        for (row in 0 until sampleGrid) for (col in 0 until sampleGrid) {
-            val x = left + ((col + .5f) * (right - left) / sampleGrid).toInt()
-            val y = top + ((row + .5f) * (bottom - top) / sampleGrid).toInt()
-            hash = hash * 31 + bitmap.getPixel(
-                x.coerceIn(0, bitmap.width - 1),
-                y.coerceIn(0, bitmap.height - 1)
-            )
-        }
-        return hash
-    }
-
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
