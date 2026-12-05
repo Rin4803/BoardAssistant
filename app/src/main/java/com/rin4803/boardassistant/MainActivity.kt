@@ -2,59 +2,59 @@ package com.rin4803.boardassistant
 
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.projection.MediaProjectionManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.widget.Button
+import android.view.View
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.rin4803.boardassistant.capture.ScreenCaptureService
 import com.rin4803.boardassistant.engine.EnginePack
 import com.rin4803.boardassistant.engine.GameRules
 import com.rin4803.boardassistant.service.BoardOverlayService
 import com.rin4803.boardassistant.service.FloatingMenuService
 import com.rin4803.boardassistant.service.ForegroundAppService
+import com.rin4803.boardassistant.capture.ScreenCaptureService
+import java.util.Locale
 
+/**
+ * Simple home screen: one primary action, a compact permission summary,
+ * selected game settings, and optional board diagnostics.
+ */
 class MainActivity : Activity() {
-    private lateinit var status: TextView
-    private lateinit var board: TextView
+    private val analysisPrefs by lazy { getSharedPreferences("analysis_settings", MODE_PRIVATE) }
+    private val floatingPrefs by lazy { getSharedPreferences("floating_menu", MODE_PRIVATE) }
+
+    private lateinit var statusTitle: TextView
+    private lateinit var statusSummary: TextView
+    private lateinit var startButton: TextView
+    private lateinit var permissionSummary: TextView
+    private lateinit var permissionButton: TextView
+    private lateinit var gameSummary: TextView
+    private lateinit var boardSummary: TextView
+    private lateinit var boardDetails: TextView
+    private lateinit var detailButton: TextView
+    private lateinit var engineStatus: TextView
     private var receiverRegistered = false
+    private var detailsExpanded = false
+    private var foregroundAppLabel: String? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 ForegroundAppService.ACTION_FOREGROUND_APP -> {
-                    status.text = "แอปที่อยู่ด้านหน้า: ${intent.getStringExtra("label")}\n" +
-                        "แพ็กเกจ: ${intent.getStringExtra("package")}\n" +
-                        "ข้อความที่อ่านได้: ${intent.getStringExtra("contentSummary")?.take(180) ?: "ยังไม่มี"}"
+                    foregroundAppLabel = intent.getStringExtra("label")
+                    refreshHome()
                 }
-                ScreenCaptureService.ACTION_BOARD -> {
-                    val gameMode = intent.getStringExtra("gameMode").orEmpty()
-                    val gameTitle = if (gameMode == GameRules.MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
-                    val ruleLabel = intent.getStringExtra("ruleLabel").orEmpty()
-                    val complete = intent.getBooleanExtra("piecesComplete", false)
-                    val size = intent.getIntExtra("size", 0)
-                    val unknown = intent.getIntExtra("unknownSquares", 0)
-                    val confidence = intent.getFloatExtra("piecesConfidence", 0f)
-                    board.text = buildString {
-                        append("$gameTitle • $ruleLabel\n")
-                        append("กระดาน: ${size}×$size | ภาพนิ่ง ${intent.getIntExtra("stableFrames", 0)} เฟรม\n")
-                        append(intent.getStringExtra("analysisStatus").orEmpty()).append('\n')
-                        if (complete) {
-                            append("อ่านหมากครบ • ความมั่นใจ ${"%.0f".format(confidence * 100f)}%\n")
-                        } else {
-                            append("ช่องที่ยังอ่านไม่ได้: $unknown\n")
-                        }
-                        append("FEN: ${intent.getStringExtra("fen").orEmpty()}\n")
-                        append("ตำแหน่งหมาก: ${intent.getStringExtra("pieces").orEmpty()}\n")
-                        append("กริด: ${intent.getStringExtra("grid").orEmpty()}")
-                    }
-                }
+                ScreenCaptureService.ACTION_BOARD -> updateBoardResult(intent)
             }
         }
     }
@@ -63,17 +63,25 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildUi()
         registerAppReceiver()
+        refreshHome()
 
         Thread {
             val engine = EnginePack.installStockfish(this)
             runOnUiThread {
-                status.text = if (engine != null) {
-                    "Stockfish 19: พร้อมใช้งานออฟไลน์\nเลือกหมากรุกสากลในหน้าตั้งค่าเพื่อเปิดการวิเคราะห์"
-                } else {
-                    "Stockfish: ติดตั้งไม่สำเร็จ\nตรวจสอบพื้นที่ว่างในเครื่อง"
+                if (!isFinishing && ::engineStatus.isInitialized) {
+                    engineStatus.text = if (engine != null) {
+                        "ระบบวิเคราะห์ออฟไลน์พร้อมใช้งาน"
+                    } else {
+                        "ติดตั้งระบบวิเคราะห์ไม่สำเร็จ • ตรวจสอบพื้นที่ว่าง"
+                    }
                 }
             }
         }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::statusTitle.isInitialized) refreshHome()
     }
 
     private fun registerAppReceiver() {
@@ -92,119 +100,328 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 22)
-            setBackgroundColor(0xFF0F172A.toInt())
+            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setBackgroundColor(0xFF10131B.toInt())
         }
 
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(TextView(this).apply {
+            text = "♞"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(0xFF5745A5.toInt(), 0xFF9A88F0.toInt(), 18)
+        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        val titleColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        titleColumn.addView(TextView(this).apply {
+            text = "BoardAssistant"
+            textSize = 23f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        titleColumn.addView(TextView(this).apply {
+            text = "ผู้ช่วยอ่านกระดานแบบออฟไลน์"
+            textSize = 13f
+            setTextColor(0xFFB8BECC.toInt())
+        })
+        heading.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(heading, sectionParams(0))
+
+        val statusCard = card()
+        statusCard.addView(sectionLabel("สถานะการใช้งาน"))
+        statusTitle = TextView(this).apply {
+            text = "ยังไม่ได้เริ่มอ่าน"
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(5), 0, dp(3))
+        }
+        statusCard.addView(statusTitle)
+        statusSummary = bodyText("เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่")
+        statusCard.addView(statusSummary)
+        startButton = actionButton("เริ่มอ่านกระดาน", true) { handleMainAction() }
+        statusCard.addView(startButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            topMargin = dp(16)
+        })
+        engineStatus = bodyText("กำลังตรวจสอบระบบวิเคราะห์...")
+        engineStatus.setPadding(0, dp(10), 0, 0)
+        statusCard.addView(engineStatus)
+        page.addView(statusCard, sectionParams())
+
+        val permissionCard = card()
+        permissionCard.addView(sectionLabel("การอนุญาต"))
+        permissionSummary = bodyText("")
+        permissionCard.addView(permissionSummary)
+        permissionButton = actionButton("ตรวจสอบสิทธิ์", false) { openNextPermissionSetting() }
+        permissionCard.addView(permissionButton, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(12)
+        })
+        page.addView(permissionCard, sectionParams())
+
+        val gameCard = card()
+        gameCard.addView(sectionLabel("เกมที่เลือก"))
+        gameSummary = TextView(this).apply {
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        gameCard.addView(gameSummary)
+        gameCard.addView(actionButton("ตั้งค่าเกมและการแสดงผล", false) {
+            startActivity(Intent(this, EngineSettingsActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
+        page.addView(gameCard, sectionParams())
+
+        val boardCard = card()
+        boardCard.addView(sectionLabel("ผลการอ่านกระดาน"))
+        boardSummary = TextView(this).apply {
+            text = "ยังไม่มีข้อมูลกระดาน"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+        }
+        boardCard.addView(boardSummary)
+        detailButton = actionButton("ดูรายละเอียด", false) {
+            detailsExpanded = !detailsExpanded
+            boardDetails.visibility = if (detailsExpanded) View.VISIBLE else View.GONE
+            detailButton.text = if (detailsExpanded) "ซ่อนรายละเอียด" else "ดูรายละเอียด"
+        }
+        boardCard.addView(detailButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            topMargin = dp(10)
+        })
+        boardDetails = TextView(this).apply {
+            text = "ข้อมูลตำแหน่งหมากจะแสดงที่นี่"
+            textSize = 12f
+            setTextColor(0xFFC6CCDA.toInt())
+            setTextIsSelectable(true)
+            setPadding(0, dp(12), 0, 0)
+            visibility = View.GONE
+        }
+        boardCard.addView(boardDetails)
+        page.addView(boardCard, sectionParams())
+
+        val footer = bodyText("BoardAssistant อ่านหน้าจอและแสดงคำแนะนำเท่านั้น ไม่แตะหรือเดินหมากแทนผู้เล่น")
+        footer.gravity = Gravity.CENTER
+        footer.textSize = 12f
+        footer.setPadding(dp(8), dp(4), dp(8), dp(8))
+        page.addView(footer)
+
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(page)
+        })
+    }
+
+    private fun updateBoardResult(intent: Intent) {
+        val size = intent.getIntExtra("size", 0)
+        val complete = intent.getBooleanExtra("piecesComplete", false)
+        val unknown = intent.getIntExtra("unknownSquares", 0)
+        val confidence = intent.getFloatExtra("piecesConfidence", 0f)
+        val analysis = intent.getStringExtra("analysisStatus").orEmpty()
+        boardSummary.text = when {
+            analysis.contains("หยุดอ่าน") -> "หยุดอ่านหน้าจอแล้ว"
+            size > 0 && complete -> "พบกระดาน ${size}×${size} • อ่านตัวหมากครบ"
+            size > 0 -> "พบกระดาน ${size}×${size} • ยังมีช่องที่อ่านไม่ได้ ${unknown} ช่อง"
+            analysis.isNotBlank() -> analysis
+            else -> "ยังไม่พบกระดาน"
+        }
+
+        val mode = intent.getStringExtra("gameMode").orEmpty()
+        val gameTitle = if (mode == GameRules.MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
+        val ruleLabel = intent.getStringExtra("ruleLabel").orEmpty()
+        boardDetails.text = buildString {
+            append(gameTitle)
+            if (ruleLabel.isNotBlank()) append(" • ").append(ruleLabel)
+            append('\n')
+            append("สถานะ: ").append(analysis).append('\n')
+            append("ขนาดกระดาน: ").append(size).append("×").append(size).append('\n')
+            append("เฟรมภาพนิ่ง: ").append(intent.getIntExtra("stableFrames", 0)).append('\n')
+            if (complete) {
+                append("อ่านตัวหมากครบ • ความมั่นใจ ")
+                    .append(String.format(Locale.getDefault(), "%.0f", confidence * 100f))
+                    .append("%\n")
+            } else {
+                append("ช่องที่ยังอ่านไม่ได้: ").append(unknown).append('\n')
+            }
+            append("FEN: ").append(intent.getStringExtra("fen").orEmpty()).append('\n')
+            append("ตำแหน่งหมาก: ").append(intent.getStringExtra("pieces").orEmpty()).append('\n')
+            append("กริด: ").append(intent.getStringExtra("grid").orEmpty())
+        }
+    }
+
+    private fun handleMainAction() {
+        val active = floatingPrefs.getBoolean("assistant_active", false) || floatingPrefs.getBoolean("capture_active", false)
+        val scanning = floatingPrefs.getBoolean("scan_on", true)
+
+        if (!active) {
+            if (!Settings.canDrawOverlays(this)) {
+                openNextPermissionSetting()
+                Toast.makeText(this, "อนุญาตให้แสดงเมนูลอยก่อนเริ่มใช้งาน", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (!isAccessibilityEnabled()) {
+                openNextPermissionSetting()
+                Toast.makeText(this, "เปิด BoardAssistant ในรายการ Accessibility แล้วกลับมากดเริ่มอีกครั้ง", Toast.LENGTH_LONG).show()
+                return
+            }
+            floatingPrefs.edit()
+                .putBoolean("scan_on", true)
+                .putBoolean("assistant_active", true)
+                .apply()
+            try {
+                startForegroundService(Intent(this, FloatingMenuService::class.java))
+                startService(Intent(this, BoardOverlayService::class.java))
+                Toast.makeText(this, "เริ่มอ่านกระดานแล้ว", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                floatingPrefs.edit().putBoolean("assistant_active", false).apply()
+                Toast.makeText(this, "เริ่มบริการไม่สำเร็จ • ตรวจสอบสิทธิ์เมนูลอย", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            val next = !scanning
+            floatingPrefs.edit().putBoolean("scan_on", next).apply()
+            sendBroadcast(
+                Intent(FloatingMenuService.ACTION_SCAN)
+                    .setPackage(packageName)
+                    .putExtra("enabled", next)
+            )
+        }
+        refreshHome()
+    }
+
+    private fun openNextPermissionSetting() {
+        when {
+            !Settings.canDrawOverlays(this) -> {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            !isAccessibilityEnabled() -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            else -> Toast.makeText(this, "สิทธิ์ที่จำเป็นพร้อมแล้ว", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabled.split(':').mapNotNull { ComponentName.unflattenFromString(it) }.any {
+            it.packageName == packageName && it.className == ForegroundAppService::class.java.name
+        }
+    }
+
+    private fun refreshHome() {
+        val captureActive = floatingPrefs.getBoolean("capture_active", false)
+        val active = floatingPrefs.getBoolean("assistant_active", false) || captureActive
+        val scanning = floatingPrefs.getBoolean("scan_on", true)
+        statusTitle.text = when {
+            !active -> "ยังไม่ได้เริ่มอ่าน"
+            scanning -> "กำลังอ่านหน้าจอ"
+            else -> "หยุดอ่านชั่วคราว"
+        }
+        statusSummary.text = when {
+            !Settings.canDrawOverlays(this) -> "ต้องอนุญาตให้แสดงเมนูลอยก่อน"
+            !captureActive && !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
+            captureActive && scanning -> "กำลังอ่านหน้าจอผ่าน Screen Capture"
+            foregroundAppLabel != null && active && scanning -> "กำลังติดตาม ${foregroundAppLabel}"
+            active && scanning -> "เปิดแอปหมากรุกหรือหมากฮอสเพื่อค้นหากระดาน"
+            active -> "การอ่านถูกพักไว้ แตะปุ่มด้านล่างเพื่ออ่านต่อ"
+            else -> "เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่"
+        }
+        startButton.text = when {
+            !active -> "เริ่มอ่านกระดาน"
+            scanning -> "หยุดอ่านชั่วคราว"
+            else -> "อ่านกระดานต่อ"
+        }
+        permissionSummary.text = buildString {
+            append("แสดงทับแอปอื่น: ")
+            append(if (Settings.canDrawOverlays(this@MainActivity)) "อนุญาตแล้ว" else "ยังไม่ได้อนุญาต")
+            append('\n')
+            append("อ่านหน้าจอ: ")
+            append(
+                when {
+                    isAccessibilityEnabled() -> "เปิดใช้งานแล้ว"
+                    floatingPrefs.getBoolean("capture_active", false) -> "กำลังใช้ Screen Capture"
+                    else -> "ยังไม่ได้เปิด"
+                }
+            )
+        }
+        permissionButton.text = when {
+            !Settings.canDrawOverlays(this) -> "อนุญาตเมนูลอย"
+            !isAccessibilityEnabled() && !floatingPrefs.getBoolean("capture_active", false) -> "เปิดสิทธิ์อ่านหน้าจอ"
+            else -> "ตรวจสอบสิทธิ์แล้ว"
+        }
+        val mode = GameRules.mode(analysisPrefs)
+        val rule = GameRules.selectedOption(analysisPrefs, mode)
+        gameSummary.text = "${GameRules.modeTitle(mode)}\n${rule.title}"
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(17), dp(15), dp(17), dp(16))
+        background = rounded(0xFF1B202B.toInt(), 0xFF303746.toInt(), 18)
+    }
+
+    private fun sectionLabel(value: String) = TextView(this).apply {
+        text = value
+        textSize = 13f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(0xFFABB4C5.toInt())
+        setPadding(0, 0, 0, dp(8))
+    }
+
+    private fun bodyText(value: String) = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(0xFFCBD2DF.toInt())
+    }
+
+    private fun actionButton(label: String, primary: Boolean, action: () -> Unit) =
+        TextView(this).apply {
             text = label
-            isAllCaps = false
+            gravity = Gravity.CENTER
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = rounded(
+                if (primary) 0xFF6955C5.toInt() else 0xFF30394A.toInt(),
+                if (primary) 0xFF9D8CF0.toInt() else 0xFF465165.toInt(),
+                14
+            )
             setOnClickListener { action() }
         }
 
-        root.addView(TextView(this).apply {
-            text = "BoardAssistant\nอ่านกระดานและวิเคราะห์แบบออฟไลน์"
-            textSize = 22f
-            setTextColor(0xFF10B981.toInt())
-            setPadding(0, 0, 0, 18)
-        })
-
-        status = TextView(this).apply {
-            text = "กำลังตรวจสอบ Stockfish และสถานะบริการ..."
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 8, 0, 12)
-        }
-        root.addView(status)
-
-        root.addView(button("เปิดสิทธิ์ตรวจจับแอปที่อยู่ด้านหน้า") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        root.addView(button("อนุญาตเมนูลอยเหนือแอปอื่น") {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    android.net.Uri.parse("package:$packageName")
-                )
-            )
-        })
-        root.addView(button("ตั้งค่าเกม กติกา และการวิเคราะห์") {
-            startActivity(Intent(this, EngineSettingsActivity::class.java))
-        })
-        root.addView(button("เริ่มอ่านอัตโนมัติและแสดงเมนูลอย") {
-            startAccessibilityReading()
-        })
-        root.addView(button("เริ่มอ่านด้วย Screen Capture (สำรอง)") {
-            requestCapture()
-        })
-        root.addView(button("หยุดบริการและเมนูลอย") {
-            stopService(Intent(this, ScreenCaptureService::class.java))
-            stopService(Intent(this, FloatingMenuService::class.java))
-            stopService(Intent(this, BoardOverlayService::class.java))
-        })
-
-        root.addView(TextView(this).apply {
-            text = "ผลตรวจจับกระดาน"
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 16, 0, 8)
-        })
-        board = TextView(this).apply {
-            text = "ยังไม่มีภาพหน้าจอ\nเปิด Accessibility Service แล้วเริ่มอ่านหน้าจอ"
-            setTextColor(0xFFCBD5E1.toInt())
-            gravity = Gravity.TOP
-            setTextIsSelectable(true)
-            textSize = 12f
-        }
-        root.addView(board, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
+    private fun sectionParams(top: Int = 14) = LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = dp(top)
     }
 
-    private fun requestCapture() {
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+    private fun rounded(color: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+        cornerRadius = dp(radius).toFloat()
     }
 
-    private fun startAccessibilityReading() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show()
-            return
-        }
-        startForegroundService(Intent(this, FloatingMenuService::class.java))
-        startService(Intent(this, BoardOverlayService::class.java))
-        Toast.makeText(
-            this,
-            "เริ่มบริการเมนูลอยแล้ว • ตรวจสอบว่าเปิด Accessibility Service อยู่",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CAPTURE && resultCode == RESULT_OK && data != null) {
-            val metrics = resources.displayMetrics
-            if (Settings.canDrawOverlays(this)) {
-                startService(Intent(this, BoardOverlayService::class.java))
-            }
-            startForegroundService(
-                Intent(this, ScreenCaptureService::class.java)
-                    .putExtra("resultCode", resultCode)
-                    .putExtra("data", data)
-                    .putExtra("width", metrics.widthPixels)
-                    .putExtra("height", metrics.heightPixels)
-            )
-        }
-    }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         if (receiverRegistered) {
-            try { unregisterReceiver(receiver) } catch (_: IllegalArgumentException) {}
+            try {
+                unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {
+                // Receiver may already have been removed by the system.
+            }
             receiverRegistered = false
         }
         super.onDestroy()
-    }
-
-    companion object {
-        const val REQUEST_CAPTURE = 1001
     }
 }
