@@ -311,7 +311,7 @@ class MainActivity : Activity() {
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ).orEmpty()
-        return enabled.split(':').mapNotNull(ComponentName::unflattenFromString).any {
+        return enabled.split(':').mapNotNull { ComponentName.unflattenFromString(it) }.any {
             it.packageName == packageName && it.className == ForegroundAppService::class.java.name
         }
     }
