@@ -53,7 +53,7 @@ class ForegroundAppService : AccessibilityService() {
         takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 screenshotPending = false
-                val hardware = result.screenshot
+                val hardware = result.hardwareBuffer
                 val wrapped = Bitmap.wrapHardwareBuffer(hardware, result.colorSpace)
                 val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                 wrapped?.recycle()

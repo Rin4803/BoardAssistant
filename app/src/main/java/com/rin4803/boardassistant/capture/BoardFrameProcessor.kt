@@ -38,9 +38,10 @@ class BoardFrameProcessor(private val context: Context) {
             val signature = rect?.let { signature(frame, it) }
             stableFrames = if (signature != null && signature == lastSignature) stableFrames + 1 else 1
             lastSignature = signature
-            val pieceResult = if (rect != null && detectedGrid == 8 && stableFrames >= 2) {
+            val recognizerInstance = if (rect != null && detectedGrid == 8 && stableFrames >= 2) {
                 recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it }
-            }?.let { it.recognize(frame, rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt()) }
+            } else null
+            val pieceResult = recognizerInstance?.let { it.recognize(frame, rect!!.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt()) }
             val pieces = pieceResult?.board?.joinToString("/") { String(it) }
             var fen = ""
             if (pieceResult?.complete == true && pieces != null) {
@@ -51,6 +52,7 @@ class BoardFrameProcessor(private val context: Context) {
                 if (fen != lastFen) {
                     lastFen = fen
                     val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                    val boardRect = rect
                     executor.execute {
                         val lines = (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
                         val moves = ArrayList(lines.map { it.move })
@@ -58,8 +60,8 @@ class BoardFrameProcessor(private val context: Context) {
                         context.sendBroadcast(Intent(ACTION_ANALYSIS).setPackage(context.packageName)
                             .putStringArrayListExtra("moves", moves).putStringArrayListExtra("scores", scores)
                             .putExtra("fen", copy.fen())
-                            .putExtra("left", rect?.left ?: -1f).putExtra("top", rect?.top ?: -1f)
-                            .putExtra("right", rect?.right ?: -1f).putExtra("bottom", rect?.bottom ?: -1f))
+                            .putExtra("left", boardRect?.left ?: -1f).putExtra("top", boardRect?.top ?: -1f)
+                            .putExtra("right", boardRect?.right ?: -1f).putExtra("bottom", boardRect?.bottom ?: -1f))
                     }
                 }
             }
