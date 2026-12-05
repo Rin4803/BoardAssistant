@@ -63,8 +63,12 @@ class FloatingMenuService : Service() {
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = prefs.getInt("bubble_x", 18.dp()).coerceAtLeast(0)
-            y = prefs.getInt("bubble_y", 180.dp()).coerceAtLeast(0)
+            x = prefs.getInt("bubble_x", 18.dp()).coerceIn(
+                0, (resources.displayMetrics.widthPixels - 58.dp()).coerceAtLeast(0)
+            )
+            y = prefs.getInt("bubble_y", 180.dp()).coerceIn(
+                0, (resources.displayMetrics.heightPixels - 58.dp()).coerceAtLeast(0)
+            )
         }
 
         bubble = TextView(this).apply {
@@ -225,8 +229,12 @@ class FloatingMenuService : Service() {
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = prefs.getInt("panel_x", 10.dp()).coerceAtLeast(0)
-            y = prefs.getInt("panel_y", 150.dp()).coerceAtLeast(0)
+            x = prefs.getInt("panel_x", 10.dp()).coerceIn(
+                0, (displayWidth - panelWidth).coerceAtLeast(0)
+            )
+            y = prefs.getInt("panel_y", 150.dp()).coerceIn(
+                0, (resources.displayMetrics.heightPixels - 300.dp()).coerceAtLeast(0)
+            )
         }
 
         panel = box
