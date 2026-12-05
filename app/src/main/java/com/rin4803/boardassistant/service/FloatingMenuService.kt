@@ -197,8 +197,8 @@ class FloatingMenuService : Service() {
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-        header.addView(actionButton("⚙") { openSettings() })
-        header.addView(actionButton("×") { removePanel() })
+        header.addView(actionButton("⚙") { openSettings() }.apply { contentDescription = "ตั้งค่า" })
+        header.addView(actionButton("×") { removePanel() }.apply { contentDescription = "ปิดแผงเมนู" })
         box.addView(header)
 
         val selectedMode = GameRules.mode(analysisPrefs)
@@ -228,15 +228,6 @@ class FloatingMenuService : Service() {
         box.addView(scanControl, LinearLayout.LayoutParams(-1, 58.dp()).apply {
             topMargin = 8.dp()
         })
-
-        val hint = TextView(this).apply {
-            text = "ลากปุ่ม ♞ เพื่อย้ายตำแหน่ง • แตะ ⚙ เพื่อตั้งค่า"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFBDB5D7.toInt())
-            setPadding(0, 8.dp(), 0, 0)
-        }
-        box.addView(hint)
 
         statusView = TextView(this).apply {
             textSize = 12f
@@ -433,7 +424,7 @@ class FloatingMenuService : Service() {
         val gameMode = GameRules.mode(analysisPrefs)
         val rule = GameRules.selectedOption(analysisPrefs)
         val scanning = if (scanOn) "กำลังอ่านหน้าจอ" else "หยุดอ่านหน้าจอ"
-        return "$scanning\n${GameRules.modeTitle(gameMode)} • ${rule.title}\nลากปุ่ม ♞ หรือแถบด้านบนเพื่อย้าย • อ่านอย่างเดียว"
+        return "$scanning\n${GameRules.modeTitle(gameMode)} • ${rule.title}"
     }
 
     private fun updateStatus() {
