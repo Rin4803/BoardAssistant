@@ -3,48 +3,314 @@ package com.rin4803.boardassistant
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Typeface
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.widget.*
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.TextView
+import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.service.FloatingMenuService
 
 class EngineSettingsActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("analysis_settings", MODE_PRIVATE) }
-    private val purple = 0xFF211A4B.toInt(); private val selected = 0xFF9B83F5.toInt(); private val textColor = 0xFFF7F5FF.toInt(); private val muted = 0xFFBDB4E1.toInt()
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); build() }
-    private fun build() {
-        val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(28,28,28,24); setBackgroundColor(0xFF0F0B2B.toInt()) }
-        root.addView(TextView(this).apply { text="ตั้งค่า engine และการวิเคราะห์\nAnalysis settings"; textSize=25f; setTextColor(textColor); setPadding(0,0,0,18) })
-        root.addView(TextView(this).apply { text="เลือก engine ที่ใช้คำนวณคำแนะนำบนเครื่อง"; textSize=15f; setTextColor(muted); setPadding(0,0,0,12) })
-        val engines = listOf("Stockfish 19" to "แรงสุด • UCI", "Maia" to "สไตล์คล้ายมนุษย์", "Rodent IV" to "ทดลอง", "Patricia 5.1" to "ค่าเริ่มต้น")
-        val group = RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
-        engines.forEach { (name, desc) ->
-            val row=RadioButton(this).apply { text="$name\n$desc"; textSize=16f; setTextColor(textColor); buttonTintList=android.content.res.ColorStateList.valueOf(selected); setPadding(18,10,12,10); background=rounded(purple,20); tag=name }
-            group.addView(row, RadioGroup.LayoutParams(-1,72).apply { setMargins(0,4,0,4) })
-        }
-        val saved = prefs.getString("engine", "Patricia 5.1"); for(i in 0 until group.childCount) if(group.getChildAt(i).tag==saved) (group.getChildAt(i) as RadioButton).isChecked=true
-        group.setOnCheckedChangeListener { _, id -> prefs.edit().putString("engine", (group.findViewById<RadioButton>(id).tag as String)).apply() }; root.addView(group)
-        root.addView(section("ระดับการวิเคราะห์"))
-        val depthLabel=TextView(this).apply { setTextColor(textColor); textSize=17f }; val depth=prefs.getInt("depth",6); depthLabel.text="Depth / Level: $depth"
-        root.addView(depthLabel); root.addView(SeekBar(this).apply { max=17; progress=depth.coerceIn(1,18)-1; setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,p:Int,f:Boolean){val v=p+1;depthLabel.text="Depth / Level: $v";prefs.edit().putInt("depth",v).apply()};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} }) })
-        root.addView(section("ฝั่งที่ฉันเล่น"))
-        val sideGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        listOf("auto" to "อัตโนมัติ", "white" to "ขาว", "black" to "ดำ").forEach { (value, label) ->
-            sideGroup.addView(RadioButton(this).apply { text = label; tag = value; setTextColor(textColor); buttonTintList = android.content.res.ColorStateList.valueOf(selected); setPadding(8, 8, 14, 8) })
-        }
-        val savedSide = prefs.getString("player_side", "auto")
-        for (i in 0 until sideGroup.childCount) if (sideGroup.getChildAt(i).tag == savedSide) (sideGroup.getChildAt(i) as RadioButton).isChecked = true
-        sideGroup.setOnCheckedChangeListener { _, id -> prefs.edit().putString("player_side", sideGroup.findViewById<RadioButton>(id).tag as String).apply() }
-        root.addView(sideGroup)
-        root.addView(TextView(this).apply { text = "อัตโนมัติจะดูสีของหมากที่อยู่ด้านล่างกระดานตอนเริ่มเกม"; textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, 8) })
-        root.addView(option("ลูกศรคำแนะนำเฉพาะฝั่งเรา", "our_side_only", true))
-        root.addView(option("แสดง Eval bar", "eval_bar", true))
-        root.addView(option("Teacher mode / อธิบายเหตุผล", "teacher", true))
-        root.addView(option("แสดง Top 3 moves", "top3", false))
-        root.addView(option("รอภาพนิ่งก่อนวิเคราะห์", "stable_frame", true))
-        root.addView(Button(this).apply { text="บันทึกและกลับ"; textSize=16f; setTextColor(Color.WHITE); background=rounded(selected,20); setOnClickListener{finish()} }, LinearLayout.LayoutParams(-1,60).apply{setMargins(0,20,0,0)})
-        val scroll=ScrollView(this); scroll.addView(root); setContentView(scroll)
+    private val floatingPrefs by lazy { getSharedPreferences("floating_menu", MODE_PRIVATE) }
+
+    private val backgroundColor = 0xFF0F0B22.toInt()
+    private val panelColor = 0xFF211A3D.toInt()
+    private val selectedColor = 0xFF8E7AE6.toInt()
+    private val textColor = 0xFFF7F4FF.toInt()
+    private val mutedColor = 0xFFBDB4D8.toInt()
+
+    private lateinit var chessRuleSection: LinearLayout
+    private lateinit var checkersRuleSection: LinearLayout
+    private lateinit var engineSection: LinearLayout
+    private lateinit var availability: TextView
+    private lateinit var chessDescription: TextView
+    private lateinit var checkersDescription: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "ตั้งค่าเกมและกติกา"
+        build()
     }
-    private fun section(s:String)=TextView(this).apply{text=s;textSize=18f;setTextColor(muted);setPadding(0,22,0,8)}
-    private fun option(label:String,key:String,initial:Boolean): Switch { return Switch(this).apply{text=label;textSize=16f;setTextColor(textColor);isChecked=prefs.getBoolean(key,initial);setOnCheckedChangeListener{_,v->prefs.edit().putBoolean(key,v).apply()};setPadding(0,10,0,10)}}
-    private fun rounded(color:Int,r:Int)=GradientDrawable().apply{setColor(color);cornerRadius=r.toFloat()}
+
+    private fun build() {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20.dp(), 18.dp(), 20.dp(), 28.dp())
+            setBackgroundColor(backgroundColor)
+        }
+
+        page.addView(TextView(this).apply {
+            text = "ตั้งค่าเกม"
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textColor)
+        })
+        page.addView(TextView(this).apply {
+            text = "เลือกประเภทเกมและกติกาที่กำลังเล่น ระบบจะใช้ตัวเลือกนี้กำหนดขนาดกระดานและเส้นทางวิเคราะห์"
+            textSize = 14f
+            setTextColor(mutedColor)
+            setPadding(0, 6.dp(), 0, 16.dp())
+        })
+
+        val gameOptions = listOf(
+            "chess" to "หมากรุก",
+            "checkers" to "หมากฮอส"
+        )
+        val savedMode = GameRules.mode(prefs)
+        addSectionTitle(page, "ประเภทเกม")
+        val gameModeSpinner = addSpinner(
+            page,
+            gameOptions.map { it.second },
+            gameOptions.indexOfFirst { it.first == savedMode }.coerceAtLeast(0)
+        ) { index ->
+            val mode = gameOptions[index].first
+            prefs.edit().putString(GameRules.KEY_GAME_MODE, mode).apply()
+            refreshSections()
+        }
+
+        chessRuleSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        checkersRuleSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        addSectionTitle(chessRuleSection, "กติกาหมากรุก")
+        addDescription(chessRuleSection, "เลือกชุดกติกาให้ตรงกับเกมที่เปิดอยู่")
+        val savedChessVariant = GameRules.variantId(prefs, GameRules.MODE_CHESS)
+        addSpinner(
+            chessRuleSection,
+            GameRules.chessVariants.map { it.title },
+            GameRules.chessVariants.indexOfFirst { it.id == savedChessVariant }.coerceAtLeast(0)
+        ) { index ->
+            prefs.edit().putString(GameRules.KEY_CHESS_VARIANT, GameRules.chessVariants[index].id).apply()
+            refreshSections()
+        }
+        chessDescription = addDescription(chessRuleSection, GameRules.chessVariants.first { it.id == savedChessVariant }.description)
+        page.addView(chessRuleSection)
+
+        addSectionTitle(checkersRuleSection, "กติกาหมากฮอส")
+        addDescription(checkersRuleSection, "เลือกกติกาหมากฮอสไทย หมากฮอสอังกฤษ หรือหมากฮอสสากล")
+        val savedCheckersVariant = GameRules.variantId(prefs, GameRules.MODE_CHECKERS)
+        addSpinner(
+            checkersRuleSection,
+            GameRules.checkersVariants.map { it.title },
+            GameRules.checkersVariants.indexOfFirst { it.id == savedCheckersVariant }.coerceAtLeast(0)
+        ) { index ->
+            prefs.edit().putString(GameRules.KEY_CHECKERS_VARIANT, GameRules.checkersVariants[index].id).apply()
+            refreshSections()
+        }
+        checkersDescription = addDescription(checkersRuleSection, GameRules.checkersVariants.first { it.id == savedCheckersVariant }.description)
+        page.addView(checkersRuleSection)
+
+        availability = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFFFD891.toInt())
+            setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            background = rounded(0xFF352B28.toInt(), 14)
+        }
+        page.addView(availability, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = 10.dp()
+            bottomMargin = 12.dp()
+        })
+
+        engineSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panelColor, 18)
+            setPadding(14.dp(), 12.dp(), 14.dp(), 14.dp())
+        }
+        addSectionTitle(engineSection, "Engine และการวิเคราะห์")
+        addDescription(engineSection, "Engine ที่ติดตั้งอยู่ในรุ่นนี้คือ Stockfish 19 แบบออฟไลน์")
+        addSectionTitle(engineSection, "ความลึกการวิเคราะห์")
+        val depthLabel = TextView(this).apply {
+            textSize = 15f
+            setTextColor(textColor)
+        }
+        val savedDepth = prefs.getInt("depth", 6).coerceIn(1, 18)
+        depthLabel.text = "Depth: $savedDepth"
+        engineSection.addView(depthLabel)
+        engineSection.addView(SeekBar(this).apply {
+            max = 17
+            progress = savedDepth - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = progress + 1
+                    depthLabel.text = "Depth: $value"
+                    if (fromUser) prefs.edit().putInt("depth", value).apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
+
+        addSectionTitle(engineSection, "ฝั่งที่ฉันเล่น")
+        val sideOptions = listOf(
+            "auto" to "อัตโนมัติ",
+            "white" to "ขาว",
+            "black" to "ดำ"
+        )
+        val savedSide = prefs.getString("player_side", "auto")
+        addSpinner(
+            engineSection,
+            sideOptions.map { it.second },
+            sideOptions.indexOfFirst { it.first == savedSide }.coerceAtLeast(0)
+        ) { index ->
+            prefs.edit().putString("player_side", sideOptions[index].first).apply()
+        }
+
+        addSectionTitle(engineSection, "ตัวเลือก")
+        engineSection.addView(option("แสดงคำแนะนำเฉพาะตาของเรา", "our_side_only", true))
+        engineSection.addView(option("แสดงลูกศรบนกระดาน", "arrows_on", true, floatingPrefs))
+        engineSection.addView(option("แสดง Top 3 moves", "top3", false))
+        engineSection.addView(option("รอภาพนิ่งก่อนอ่านและวิเคราะห์", "stable_frame", true))
+        page.addView(engineSection)
+
+        addSectionTitle(page, "การแสดงผลและเมนูลอย")
+        page.addView(option("เริ่มอ่านหน้าจออัตโนมัติ", "scan_on", true, floatingPrefs))
+        addDescription(page, "ลากปุ่ม ♞ เพื่อย้ายตำแหน่ง แตะหนึ่งครั้งเพื่อเปิดหรือปิดแผงเมนู ลากแถบด้านบนของแผงเพื่อย้ายแผงแยกจากปุ่ม")
+
+        val resetButton = TextView(this).apply {
+            text = "คืนค่าตำแหน่งเมนูลอย"
+            gravity = Gravity.CENTER
+            textSize = 15f
+            setTextColor(textColor)
+            background = rounded(0xFF39315D.toInt(), 14)
+            setPadding(12.dp(), 14.dp(), 12.dp(), 14.dp())
+            setOnClickListener {
+                sendBroadcast(Intent(FloatingMenuService.ACTION_RESET_POSITIONS).setPackage(packageName))
+                android.widget.Toast.makeText(this@EngineSettingsActivity, "คืนค่าตำแหน่งปุ่มและแผงเมนูแล้ว", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        page.addView(resetButton, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = 12.dp()
+        })
+
+        val closeButton = TextView(this).apply {
+            text = "เสร็จสิ้น"
+            gravity = Gravity.CENTER
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = rounded(selectedColor, 16)
+            setPadding(12.dp(), 15.dp(), 12.dp(), 15.dp())
+            setOnClickListener { finish() }
+        }
+        page.addView(closeButton, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = 12.dp()
+        })
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(page)
+        }
+        setContentView(scroll)
+        refreshSections()
+    }
+
+    private fun refreshSections() {
+        if (!::availability.isInitialized) return
+        val mode = GameRules.mode(prefs)
+        chessRuleSection.visibility = if (mode == GameRules.MODE_CHESS) View.VISIBLE else View.GONE
+        checkersRuleSection.visibility = if (mode == GameRules.MODE_CHECKERS) View.VISIBLE else View.GONE
+        val supported = GameRules.supportsCurrentAnalysis(prefs)
+        engineSection.visibility = if (supported) View.VISIBLE else View.GONE
+        chessDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHESS).description
+        checkersDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHECKERS).description
+        availability.text = GameRules.analysisAvailability(prefs)
+        availability.setTextColor(if (supported) 0xFF9EE7BC.toInt() else 0xFFFFD891.toInt())
+        availability.background = rounded(if (supported) 0xFF1D392F.toInt() else 0xFF352B28.toInt(), 14)
+    }
+
+    private fun addSectionTitle(parent: LinearLayout, title: String) {
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textColor)
+            setPadding(0, 12.dp(), 0, 7.dp())
+        })
+    }
+
+    private fun addDescription(parent: LinearLayout, message: String): TextView {
+        val description = TextView(this).apply {
+            text = message
+            textSize = 13f
+            setTextColor(mutedColor)
+            setPadding(0, 3.dp(), 0, 8.dp())
+        }
+        parent.addView(description)
+        return description
+    }
+
+    private fun addSpinner(
+        parent: LinearLayout,
+        labels: List<String>,
+        selectedIndex: Int,
+        onSelected: (Int) -> Unit
+    ): Spinner {
+        val spinner = Spinner(this)
+        spinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            labels
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spinner.setSelection(selectedIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0)))
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parentView: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                onSelected(position)
+            }
+            override fun onNothingSelected(parentView: AdapterView<*>?) = Unit
+        }
+        parent.addView(spinner, LinearLayout.LayoutParams(-1, 52.dp()).apply {
+            bottomMargin = 6.dp()
+        })
+        return spinner
+    }
+
+    private fun option(
+        label: String,
+        key: String,
+        initial: Boolean,
+        store: android.content.SharedPreferences = prefs
+    ): Switch {
+        return Switch(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(textColor)
+            isChecked = store.getBoolean(key, initial)
+            setPadding(0, 8.dp(), 0, 8.dp())
+            setOnCheckedChangeListener { _, value ->
+                store.edit().putBoolean(key, value).apply()
+                if (key == "arrows_on") {
+                    sendBroadcast(android.content.Intent(FloatingMenuService.ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+                }
+                if (key == "scan_on") {
+                    sendBroadcast(android.content.Intent(FloatingMenuService.ACTION_SCAN).setPackage(packageName).putExtra("enabled", value))
+                }
+            }
+        }
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.dp().toFloat()
+    }
+
+    private fun Int.dp() = (this * resources.displayMetrics.density).toInt()
+
+    override fun onResume() {
+        super.onResume()
+        if (::availability.isInitialized) refreshSections()
+    }
 }
