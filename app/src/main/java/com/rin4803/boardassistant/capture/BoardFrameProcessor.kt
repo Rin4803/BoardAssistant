@@ -28,6 +28,8 @@ class BoardFrameProcessor(private val context: Context) {
     private var lastRuleToken: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
+    private var analysisSequence = 0L
+    @Volatile private var closed = false
 
     fun process(frame: Bitmap) {
         try {
@@ -47,6 +49,7 @@ class BoardFrameProcessor(private val context: Context) {
                 stableFrames = 0
                 previousPieces = null
                 lastFen = null
+                analysisSequence++
                 whiteToMove = true
                 lastRuleToken = ruleToken
             }
@@ -79,7 +82,7 @@ class BoardFrameProcessor(private val context: Context) {
 
             // Only standard international chess currently has a compatible piece recognizer + engine.
             val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
-                rect != null && detectedGrid == 8 && stableFrames >= 2
+                rect != null && detectedGrid == 8 && stableFrames >= 3
             val recognizerInstance = if (canAnalyse) {
                 recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it }
             } else {
@@ -93,6 +96,7 @@ class BoardFrameProcessor(private val context: Context) {
             val pieces = pieceResult?.board?.joinToString("/") { String(it) }
             var fen = ""
 
+            var positionValid = false
             if (pieceResult?.complete == true && pieces != null) {
                 if (previousPieces == null) {
                     playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
@@ -103,38 +107,49 @@ class BoardFrameProcessor(private val context: Context) {
                 previousPieces = pieces
 
                 val position = ChessPosition(pieceResult.board, whiteToMove)
-                fen = position.fen()
-                val onlyOurSide = preferences.getBoolean("our_side_only", true)
-                val ourTurn = whiteToMove == playerIsWhite
-
-                if (fen != lastFen) {
-                    lastFen = fen
-                    if (!onlyOurSide || ourTurn) {
-                        val copy = ChessPosition(
-                            pieceResult.board.map { it.copyOf() }.toTypedArray(),
-                            whiteToMove
-                        )
-                        val boardRect = rect ?: RectF()
-                        executor.execute {
-                            val lines = (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
-                            val moves = ArrayList(lines.map { it.move })
-                            val scores = ArrayList(lines.map { (it.scoreCp ?: 0).toString() })
-                            context.sendBroadcast(
-                                Intent(ACTION_ANALYSIS).setPackage(context.packageName)
-                                    .putStringArrayListExtra("moves", moves)
-                                    .putStringArrayListExtra("scores", scores)
-                                    .putExtra("fen", copy.fen())
-                                    .putExtra("gameMode", gameMode)
-                                    .putExtra("ruleId", ruleId)
-                                    .putExtra("ruleLabel", rule.title)
-                                    .putExtra("left", boardRect.left)
-                                    .putExtra("top", boardRect.top)
-                                    .putExtra("right", boardRect.right)
-                                    .putExtra("bottom", boardRect.bottom)
-                            )
+                positionValid = position.isStructurallyValid()
+                if (positionValid) {
+                    fen = position.fen()
+                    val onlyOurSide = preferences.getBoolean("our_side_only", true)
+                    val ourTurn = whiteToMove == playerIsWhite
+                    if (fen != lastFen) {
+                        lastFen = fen
+                        val requestSequence = ++analysisSequence
+                        if (!onlyOurSide || ourTurn) {
+                            val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                            val boardRect = RectF(rect!!.left, rect.top, rect.right, rect.bottom)
+                            executor.execute {
+                                val lines = runCatching {
+                                    (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
+                                }.getOrDefault(emptyList())
+                                val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
+                                val stillSameRule = GameRules.mode(currentPrefs) == gameMode &&
+                                    GameRules.variantId(currentPrefs, gameMode) == ruleId
+                                if (!closed && requestSequence == analysisSequence && stillSameRule) {
+                                    context.sendBroadcast(
+                                        Intent(ACTION_ANALYSIS).setPackage(context.packageName)
+                                            .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
+                                            .putStringArrayListExtra("scores", ArrayList(lines.map { (it.scoreCp ?: 0).toString() }))
+                                            .putExtra("fen", copy.fen())
+                                            .putExtra("gameMode", gameMode)
+                                            .putExtra("ruleId", ruleId)
+                                            .putExtra("ruleLabel", rule.title)
+                                            .putExtra("left", boardRect.left)
+                                            .putExtra("top", boardRect.top)
+                                            .putExtra("right", boardRect.right)
+                                            .putExtra("bottom", boardRect.bottom)
+                                    )
+                                }
+                            }
                         }
                     }
+                } else {
+                    analysisSequence++
+                    lastFen = null
                 }
+            } else {
+                analysisSequence++
+                lastFen = null
             }
 
             val analysisStatus = when {
@@ -142,7 +157,8 @@ class BoardFrameProcessor(private val context: Context) {
                 rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
                 !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
-                else -> "อ่านตัวหมากครบ • พร้อมส่งตำแหน่งให้ Stockfish"
+                !positionValid -> "อ่านภาพได้ แต่ตำแหน่งหมากไม่สมเหตุผล • รออ่านใหม่"
+                else -> "อ่านตัวหมากและตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
             }
 
             context.sendBroadcast(
@@ -161,7 +177,7 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("sideToMove", if (whiteToMove) "white" else "black")
                     .putExtra("playerSide", if (playerIsWhite) "white" else "black")
                     .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
-                    .putExtra("piecesComplete", pieceResult?.complete == true)
+                    .putExtra("piecesComplete", pieceResult?.complete == true && positionValid)
                     .putExtra("unknownSquares", pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize)
                     .putExtra("gameMode", gameMode)
                     .putExtra("ruleId", ruleId)
@@ -210,6 +226,8 @@ class BoardFrameProcessor(private val context: Context) {
     }
 
     fun close() {
+        closed = true
+        analysisSequence++
         executor.shutdownNow()
         engine?.close()
     }
