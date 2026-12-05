@@ -321,7 +321,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshHome() {
-        val active = floatingPrefs.getBoolean("assistant_active", false) || floatingPrefs.getBoolean("capture_active", false)
+        val captureActive = floatingPrefs.getBoolean("capture_active", false)
+        val active = floatingPrefs.getBoolean("assistant_active", false) || captureActive
         val scanning = floatingPrefs.getBoolean("scan_on", true)
         statusTitle.text = when {
             !active -> "ยังไม่ได้เริ่มอ่าน"
@@ -330,7 +331,8 @@ class MainActivity : Activity() {
         }
         statusSummary.text = when {
             !Settings.canDrawOverlays(this) -> "ต้องอนุญาตให้แสดงเมนูลอยก่อน"
-            !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
+            !captureActive && !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
+            captureActive && scanning -> "กำลังอ่านหน้าจอผ่าน Screen Capture"
             foregroundAppLabel != null && active && scanning -> "กำลังติดตาม ${foregroundAppLabel}"
             active && scanning -> "เปิดแอปหมากรุกหรือหมากฮอสเพื่อค้นหากระดาน"
             active -> "การอ่านถูกพักไว้ แตะปุ่มด้านล่างเพื่ออ่านต่อ"
@@ -346,11 +348,17 @@ class MainActivity : Activity() {
             append(if (Settings.canDrawOverlays(this@MainActivity)) "อนุญาตแล้ว" else "ยังไม่ได้อนุญาต")
             append('\n')
             append("อ่านหน้าจอ: ")
-            append(if (isAccessibilityEnabled()) "เปิดใช้งานแล้ว" else "ยังไม่ได้เปิด")
+            append(
+                when {
+                    isAccessibilityEnabled() -> "เปิดใช้งานแล้ว"
+                    floatingPrefs.getBoolean("capture_active", false) -> "กำลังใช้ Screen Capture"
+                    else -> "ยังไม่ได้เปิด"
+                }
+            )
         }
         permissionButton.text = when {
             !Settings.canDrawOverlays(this) -> "อนุญาตเมนูลอย"
-            !isAccessibilityEnabled() -> "เปิดสิทธิ์อ่านหน้าจอ"
+            !isAccessibilityEnabled() && !floatingPrefs.getBoolean("capture_active", false) -> "เปิดสิทธิ์อ่านหน้าจอ"
             else -> "ตรวจสอบสิทธิ์แล้ว"
         }
         val mode = GameRules.mode(analysisPrefs)
