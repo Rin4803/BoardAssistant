@@ -97,7 +97,11 @@ class ScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         startForeground(41, notification())
-        if (intent?.hasExtra("resultCode") == true) startCapture(intent)
+        if (intent?.hasExtra("resultCode") == true) {
+            getSharedPreferences("floating_menu", Context.MODE_PRIVATE)
+                .edit().putBoolean("capture_active", true).apply()
+            startCapture(intent)
+        }
         return START_NOT_STICKY
     }
 
@@ -319,6 +323,8 @@ class ScreenCaptureService : Service() {
         projection?.stop()
         analysisExecutor.shutdownNow()
         engineManager?.close()
+        getSharedPreferences("floating_menu", Context.MODE_PRIVATE)
+            .edit().putBoolean("capture_active", false).apply()
         super.onDestroy()
     }
 
