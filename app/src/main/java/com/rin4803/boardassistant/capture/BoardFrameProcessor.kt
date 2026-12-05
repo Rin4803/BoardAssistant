@@ -22,6 +22,7 @@ class BoardFrameProcessor(private val context: Context) {
     private var recognizer: ChessComPieceRecognizer? = null
     private var previousPieces: String? = null
     private var whiteToMove = true
+    private var playerIsWhite = true
     private var lastFen: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
@@ -45,11 +46,16 @@ class BoardFrameProcessor(private val context: Context) {
             val pieces = pieceResult?.board?.joinToString("/") { String(it) }
             var fen = ""
             if (pieceResult?.complete == true && pieces != null) {
-                if (previousPieces != null && previousPieces != pieces) whiteToMove = !whiteToMove
+                if (previousPieces == null) {
+                    playerIsWhite = resolvePlayerSide(pieceResult.board)
+                    whiteToMove = playerIsWhite
+                } else if (previousPieces != pieces) whiteToMove = !whiteToMove
                 previousPieces = pieces
                 val position = ChessPosition(pieceResult.board, whiteToMove)
                 fen = position.fen()
-                if (fen != lastFen) {
+                val onlyOurSide = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE).getBoolean("our_side_only", true)
+                val ourTurn = whiteToMove == playerIsWhite
+                if (fen != lastFen && (!onlyOurSide || ourTurn)) {
                     lastFen = fen
                     val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
                     val boardRect = rect
@@ -75,10 +81,20 @@ class BoardFrameProcessor(private val context: Context) {
                 .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
                 .putExtra("pieces", pieces ?: "").putExtra("fen", fen)
                 .putExtra("sideToMove", if (whiteToMove) "white" else "black")
+                .putExtra("playerSide", if (playerIsWhite) "white" else "black")
                 .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
                 .putExtra("piecesComplete", pieceResult?.complete == true)
                 .putExtra("unknownSquares", pieceResult?.unknownSquares ?: 64))
         } finally { frame.recycle() }
+    }
+
+    private fun resolvePlayerSide(board: Array<CharArray>): Boolean {
+        val pref = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE).getString("player_side", "auto")
+        if (pref == "white") return true
+        if (pref == "black") return false
+        var white = 0; var black = 0
+        for (row in 6..7) for (piece in board[row]) { if (piece.isUpperCase()) white++; if (piece.isLowerCase()) black++ }
+        return if (white + black > 0) white >= black else true
     }
 
     private fun signature(bitmap: Bitmap, rect: RectF): Long {

@@ -26,6 +26,16 @@ class EngineSettingsActivity : Activity() {
         root.addView(section("ระดับการวิเคราะห์"))
         val depthLabel=TextView(this).apply { setTextColor(textColor); textSize=17f }; val depth=prefs.getInt("depth",6); depthLabel.text="Depth / Level: $depth"
         root.addView(depthLabel); root.addView(SeekBar(this).apply { max=17; progress=depth.coerceIn(1,18)-1; setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,p:Int,f:Boolean){val v=p+1;depthLabel.text="Depth / Level: $v";prefs.edit().putInt("depth",v).apply()};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){} }) })
+        root.addView(section("ฝั่งที่ฉันเล่น"))
+        val sideGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        listOf("auto" to "อัตโนมัติ", "white" to "ขาว", "black" to "ดำ").forEach { (value, label) ->
+            sideGroup.addView(RadioButton(this).apply { text = label; tag = value; setTextColor(textColor); buttonTintList = android.content.res.ColorStateList.valueOf(selected); setPadding(8, 8, 14, 8) })
+        }
+        val savedSide = prefs.getString("player_side", "auto")
+        for (i in 0 until sideGroup.childCount) if (sideGroup.getChildAt(i).tag == savedSide) (sideGroup.getChildAt(i) as RadioButton).isChecked = true
+        sideGroup.setOnCheckedChangeListener { _, id -> prefs.edit().putString("player_side", sideGroup.findViewById<RadioButton>(id).tag as String).apply() }
+        root.addView(sideGroup)
+        root.addView(TextView(this).apply { text = "อัตโนมัติจะดูสีของหมากที่อยู่ด้านล่างกระดานตอนเริ่มเกม"; textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, 8) })
         root.addView(option("ลูกศรคำแนะนำเฉพาะฝั่งเรา", "our_side_only", true))
         root.addView(option("แสดง Eval bar", "eval_bar", true))
         root.addView(option("Teacher mode / อธิบายเหตุผล", "teacher", true))

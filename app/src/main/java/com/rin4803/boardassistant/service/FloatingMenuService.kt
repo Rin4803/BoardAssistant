@@ -81,6 +81,7 @@ class FloatingMenuService : Service() {
 
         val row1 = LinearLayout(this)
         row1.addView(toggleTile("↗\nArrows", "arrows_on", true))
+        row1.addView(toggleTile("♟\nMy moves", "our_side_only", true) { getSharedPreferences("analysis_settings", MODE_PRIVATE).edit().putBoolean("our_side_only", prefs.getBoolean("our_side_only", true)).apply() })
         row1.addView(toggleTile("⚖\nEval bar", "eval_on", false))
         row1.addView(toggleTile("♢\nThreats", "threats_on", false))
         row1.addView(toggleTile("♧\nTeacher", "teacher_on", false))
