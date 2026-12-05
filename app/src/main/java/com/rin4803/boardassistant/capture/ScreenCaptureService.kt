@@ -12,6 +12,9 @@ import android.graphics.RectF
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.AutoBoardDetector
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
+import com.rin4803.boardassistant.engine.ChessPosition
+import com.rin4803.boardassistant.engine.EngineManager
+import java.util.concurrent.Executors
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -24,6 +27,11 @@ class ScreenCaptureService : Service() {
     private var lastFrameSignature: Long? = null
     private var stableFrames = 0
     private var recognizer: ChessComPieceRecognizer? = null
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    private var engineManager: EngineManager? = null
+    private var lastFen: String? = null
+    private var previousPieces: String? = null
+    private var whiteToMove = true
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel(); startForeground(41, notification())
         if (intent?.hasExtra("resultCode") == true) startCapture(intent)
@@ -51,6 +59,29 @@ class ScreenCaptureService : Service() {
                 recognizer ?: ChessComPieceRecognizer(this).also { recognizer = it }
             } else null
             val pieceResult = if (pieces != null && r != null) pieces.recognize(bmp, r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) else null
+            val pieceRows = pieceResult?.board?.joinToString("/") { String(it) }
+            var fen: String? = null
+            if (pieceResult?.complete == true && pieceRows != null) {
+                if (previousPieces != null && previousPieces != pieceRows) whiteToMove = !whiteToMove
+                previousPieces = pieceRows
+                fen = ChessPosition(pieceResult.board, whiteToMove).fen()
+                if (fen != lastFen) {
+                    lastFen = fen
+                    val position = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                    val boardRect = r
+                    analysisExecutor.execute {
+                        val lines = (engineManager ?: EngineManager(this).also { engineManager = it }).analyse(position)
+                        val moves = ArrayList(lines.map { it.move })
+                        val scores = ArrayList(lines.map { (it.scoreCp ?: 0).toString() })
+                        sendBroadcast(Intent(ACTION_ANALYSIS).setPackage(packageName)
+                            .putStringArrayListExtra("moves", moves)
+                            .putStringArrayListExtra("scores", scores)
+                            .putExtra("fen", position.fen())
+                            .putExtra("left", boardRect?.left ?: -1f).putExtra("top", boardRect?.top ?: -1f)
+                            .putExtra("right", boardRect?.right ?: -1f).putExtra("bottom", boardRect?.bottom ?: -1f))
+                    }
+                }
+            }
             val out = Intent(ACTION_BOARD).setPackage(packageName)
                 .putExtra("size", result?.size ?: 0)
                 .putExtra("confidence", result?.confidence ?: 0f)
@@ -59,7 +90,9 @@ class ScreenCaptureService : Service() {
                 .putExtra("left", r?.left ?: -1f).putExtra("top", r?.top ?: -1f)
                 .putExtra("right", r?.right ?: -1f).putExtra("bottom", r?.bottom ?: -1f)
                 .putExtra("grid", result?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
-                .putExtra("pieces", pieceResult?.board?.joinToString("/") { String(it) } ?: "")
+                .putExtra("pieces", pieceRows ?: "")
+                .putExtra("fen", fen ?: "")
+                .putExtra("sideToMove", if (whiteToMove) "white" else "black")
                 .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
                 .putExtra("piecesComplete", pieceResult?.complete == true)
                 .putExtra("unknownSquares", pieceResult?.unknownSquares ?: 64)
@@ -83,6 +116,9 @@ class ScreenCaptureService : Service() {
     private fun createChannel() { if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("capture", "Screen capture", NotificationManager.IMPORTANCE_LOW)) }
     private fun notification() = Notification.Builder(this, "capture").setContentTitle("BoardAssistant").setContentText("กำลังอ่านหน้าจอแบบออฟไลน์").setSmallIcon(android.R.drawable.ic_menu_view).build()
     override fun onBind(intent: Intent?) = null
-    override fun onDestroy() { reader?.close(); projection?.stop(); super.onDestroy() }
-    companion object { const val ACTION_BOARD = "com.rin4803.boardassistant.BOARD_RESULT" }
+    override fun onDestroy() { reader?.close(); projection?.stop(); analysisExecutor.shutdownNow(); engineManager?.close(); super.onDestroy() }
+    companion object {
+        const val ACTION_BOARD = "com.rin4803.boardassistant.BOARD_RESULT"
+        const val ACTION_ANALYSIS = "com.rin4803.boardassistant.ANALYSIS_RESULT"
+    }
 }
