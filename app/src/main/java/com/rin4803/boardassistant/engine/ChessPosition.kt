@@ -15,7 +15,8 @@ data class ChessPosition(val board: Array<CharArray>, val whiteToMove: Boolean =
         var whitePawns = 0
         var blackPawns = 0
         for (row in 0 until 8) for (col in 0 until 8) {
-            when (val piece = board[row][col]) {
+            val piece = board[row][col]
+            when (piece) {
                 'K' -> { whiteKings++; whitePieces++ }
                 'k' -> { blackKings++; blackPieces++ }
                 'P' -> { whitePawns++; whitePieces++ }
