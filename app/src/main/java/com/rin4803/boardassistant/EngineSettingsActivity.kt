@@ -184,6 +184,12 @@ class EngineSettingsActivity : Activity() {
         ) { index ->
             prefs.edit().putString("player_side", sideOptions[index].first).apply()
         }
+        analysisSection.addView(sectionTitle("ตาที่ถึงคิวเดิน"))
+        val turnOptions = listOf("auto" to "อัตโนมัติ (เริ่มตามฝั่งที่เล่น)", "white" to "ฝ่ายขาว", "black" to "ฝ่ายดำ")
+        val savedTurn = prefs.getString("side_to_move", "auto")
+        addSpinner(analysisSection, turnOptions.map { it.second }, turnOptions.indexOfFirst { it.first == savedTurn }.coerceAtLeast(0)) { index ->
+            prefs.edit().putString("side_to_move", turnOptions[index].first).apply()
+        }
         analysisSection.addView(option("แสดงตัวเลือก 3 ตาที่ดีที่สุด", "top3", false))
         page.addView(analysisSection, sectionParams(8))
 
