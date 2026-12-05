@@ -208,6 +208,8 @@ class BoardFrameProcessor(private val context: Context) {
         "black" -> false
         else -> defaultSide
     }
+
+    private fun resolvePlayerSide(
         board: Array<CharArray>,
         preferences: android.content.SharedPreferences
     ): Boolean {
