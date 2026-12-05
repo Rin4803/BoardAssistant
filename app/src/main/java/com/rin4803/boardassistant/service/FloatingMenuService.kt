@@ -18,6 +18,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.AdapterView
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -212,6 +216,70 @@ class FloatingMenuService : Service() {
         }
         box.addView(gameLabel)
 
+        fun addQuickSpinner(title: String, labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 12f
+                setTextColor(0xFFD5CCFF.toInt())
+                setPadding(2.dp(), 7.dp(), 2.dp(), 2.dp())
+            })
+            val spinner = Spinner(this)
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+                it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            spinner.setSelection(selected.coerceIn(0, (labels.size - 1).coerceAtLeast(0)))
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { onSelect(position) }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+            box.addView(spinner, LinearLayout.LayoutParams(-1, 44.dp()))
+        }
+
+        val modes = listOf(GameRules.MODE_CHESS to "หมากรุก", GameRules.MODE_CHECKERS to "หมากฮอส")
+        addQuickSpinner("ประเภทเกม", modes.map { it.second }, modes.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)) { index ->
+            analysisPrefs.edit().putString(GameRules.KEY_GAME_MODE, modes[index].first).apply()
+            sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+            refreshOpenPanel()
+        }
+        val rules = if (selectedMode == GameRules.MODE_CHECKERS) GameRules.checkersVariants else GameRules.chessVariants
+        addQuickSpinner("กติกา", rules.map { it.title }, rules.indexOfFirst { it.id == selectedRule.id }.coerceAtLeast(0)) { index ->
+            val key = if (selectedMode == GameRules.MODE_CHECKERS) GameRules.KEY_CHECKERS_VARIANT else GameRules.KEY_CHESS_VARIANT
+            analysisPrefs.edit().putString(key, rules[index].id).apply()
+            sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+            refreshOpenPanel()
+        }
+        val sideOptions = listOf("auto" to "อัตโนมัติ", "white" to "ฝ่ายขาว", "black" to "ฝ่ายดำ")
+        addQuickSpinner("ฝ่ายที่เล่น", sideOptions.map { it.second }, sideOptions.indexOfFirst { it.first == analysisPrefs.getString("player_side", "auto") }.coerceAtLeast(0)) { index ->
+            analysisPrefs.edit().putString("player_side", sideOptions[index].first).apply()
+            sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+        }
+        addQuickSpinner("ตาที่ถึงคิวเดิน", sideOptions.map { it.second }, sideOptions.indexOfFirst { it.first == analysisPrefs.getString("side_to_move", "auto") }.coerceAtLeast(0)) { index ->
+            analysisPrefs.edit().putString("side_to_move", sideOptions[index].first).apply()
+            sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+        }
+        val savedDepth = analysisPrefs.getInt("depth", 6).coerceIn(1, 18)
+        val depthLabel = TextView(this).apply {
+            text = "ความลึกการวิเคราะห์: ระดับ $savedDepth"
+            textSize = 12f
+            setTextColor(0xFFD5CCFF.toInt())
+            setPadding(2.dp(), 8.dp(), 2.dp(), 2.dp())
+        }
+        box.addView(depthLabel)
+        box.addView(SeekBar(this).apply {
+            max = 17
+            progress = savedDepth - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    depthLabel.text = "ความลึกการวิเคราะห์: ระดับ ${progress + 1}"
+                    if (fromUser) analysisPrefs.edit().putInt("depth", progress + 1).apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+                }
+            })
+        }, LinearLayout.LayoutParams(-1, 38.dp()))
+
         val scanControl = toggleTile(
             "อ่านกระดาน",
             "scan_on",
@@ -243,7 +311,7 @@ class FloatingMenuService : Service() {
             panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
