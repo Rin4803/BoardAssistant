@@ -1,0 +1,95 @@
+package com.rin4803.boardassistant.capture
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.RectF
+import com.rin4803.boardassistant.engine.ChessPosition
+import com.rin4803.boardassistant.engine.EngineManager
+import com.rin4803.boardassistant.vision.AutoBoardDetector
+import com.rin4803.boardassistant.vision.BoardAnalyzer
+import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
+import java.util.concurrent.Executors
+
+/** Shared frame pipeline used by Accessibility screenshots and MediaProjection fallback. */
+class BoardFrameProcessor(private val context: Context) {
+    private var detectedRect: RectF? = null
+    private var detectedGrid = 8
+    private var detectedConfidence = 0f
+    private var lastDetectAt = 0L
+    private var lastSignature: Long? = null
+    private var stableFrames = 0
+    private var recognizer: ChessComPieceRecognizer? = null
+    private var previousPieces: String? = null
+    private var whiteToMove = true
+    private var lastFen: String? = null
+    private val executor = Executors.newSingleThreadExecutor()
+    private var engine: EngineManager? = null
+
+    fun process(frame: Bitmap) {
+        try {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastDetectAt > 1500L || detectedRect == null) {
+                AutoBoardDetector.detect(frame)?.let { detectedRect = it.rect; detectedGrid = it.gridSize; detectedConfidence = it.confidence }
+                lastDetectAt = now
+            }
+            val rect = detectedRect
+            val boardResult = if (rect != null) BoardAnalyzer.analyze(frame, rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt(), detectedGrid) else null
+            val signature = rect?.let { signature(frame, it) }
+            stableFrames = if (signature != null && signature == lastSignature) stableFrames + 1 else 1
+            lastSignature = signature
+            val pieceResult = if (rect != null && detectedGrid == 8 && stableFrames >= 2) {
+                recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it }
+            }?.let { it.recognize(frame, rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt()) }
+            val pieces = pieceResult?.board?.joinToString("/") { String(it) }
+            var fen = ""
+            if (pieceResult?.complete == true && pieces != null) {
+                if (previousPieces != null && previousPieces != pieces) whiteToMove = !whiteToMove
+                previousPieces = pieces
+                val position = ChessPosition(pieceResult.board, whiteToMove)
+                fen = position.fen()
+                if (fen != lastFen) {
+                    lastFen = fen
+                    val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                    executor.execute {
+                        val lines = (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
+                        val moves = ArrayList(lines.map { it.move })
+                        val scores = ArrayList(lines.map { (it.scoreCp ?: 0).toString() })
+                        context.sendBroadcast(Intent(ACTION_ANALYSIS).setPackage(context.packageName)
+                            .putStringArrayListExtra("moves", moves).putStringArrayListExtra("scores", scores)
+                            .putExtra("fen", copy.fen())
+                            .putExtra("left", rect?.left ?: -1f).putExtra("top", rect?.top ?: -1f)
+                            .putExtra("right", rect?.right ?: -1f).putExtra("bottom", rect?.bottom ?: -1f))
+                    }
+                }
+            }
+            context.sendBroadcast(Intent(ACTION_BOARD).setPackage(context.packageName)
+                .putExtra("size", boardResult?.size ?: 0)
+                .putExtra("confidence", boardResult?.confidence ?: 0f)
+                .putExtra("detectionConfidence", detectedConfidence)
+                .putExtra("stableFrames", stableFrames)
+                .putExtra("left", rect?.left ?: -1f).putExtra("top", rect?.top ?: -1f)
+                .putExtra("right", rect?.right ?: -1f).putExtra("bottom", rect?.bottom ?: -1f)
+                .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
+                .putExtra("pieces", pieces ?: "").putExtra("fen", fen)
+                .putExtra("sideToMove", if (whiteToMove) "white" else "black")
+                .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
+                .putExtra("piecesComplete", pieceResult?.complete == true)
+                .putExtra("unknownSquares", pieceResult?.unknownSquares ?: 64))
+        } finally { frame.recycle() }
+    }
+
+    private fun signature(bitmap: Bitmap, rect: RectF): Long {
+        var hash = 1125899906842597L
+        val l = rect.left.toInt().coerceIn(0, bitmap.width - 1); val t = rect.top.toInt().coerceIn(0, bitmap.height - 1)
+        val r = rect.right.toInt().coerceIn(l + 1, bitmap.width); val b = rect.bottom.toInt().coerceIn(t + 1, bitmap.height)
+        for (row in 0 until 8) for (col in 0 until 8) {
+            val x = l + ((col + .5f) * (r - l) / 8f).toInt(); val y = t + ((row + .5f) * (b - t) / 8f).toInt()
+            hash = hash * 31 + bitmap.getPixel(x.coerceIn(0, bitmap.width - 1), y.coerceIn(0, bitmap.height - 1))
+        }
+        return hash
+    }
+
+    fun close() { executor.shutdownNow(); engine?.close() }
+    companion object { const val ACTION_BOARD = "com.rin4803.boardassistant.BOARD_RESULT"; const val ACTION_ANALYSIS = "com.rin4803.boardassistant.ANALYSIS_RESULT" }
+}

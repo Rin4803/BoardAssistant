@@ -1,13 +1,43 @@
 package com.rin4803.boardassistant.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
+import android.accessibilityservice.AccessibilityService.ScreenshotResult
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.content.Intent
+import com.rin4803.boardassistant.capture.BoardFrameProcessor
+import java.util.concurrent.Executors
 
 class ForegroundAppService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val screenshotExecutor = Executors.newSingleThreadExecutor()
+    private var processor: BoardFrameProcessor? = null
+    private var foregroundPackage: String? = null
+    private var screenshotPending = false
+    private val screenshotLoop = object : Runnable {
+        override fun run() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && foregroundPackage != null && foregroundPackage != packageName && !screenshotPending) requestScreenshot()
+            handler.postDelayed(this, 1500L)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            processor = BoardFrameProcessor(this)
+            handler.post(screenshotLoop)
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName) return
+        foregroundPackage = pkg
         val app = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
         val root = rootInActiveWindow
         val summary = StringBuilder()
@@ -16,6 +46,22 @@ class ForegroundAppService : AccessibilityService() {
             .putExtra("package", pkg).putExtra("label", app)
             .putExtra("windowClass", event.className?.toString() ?: "")
             .putExtra("contentSummary", summary.toString().take(1200)))
+    }
+
+    private fun requestScreenshot() {
+        screenshotPending = true
+        takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                screenshotPending = false
+                val hardware = result.screenshot
+                val wrapped = Bitmap.wrapHardwareBuffer(hardware, result.colorSpace)
+                val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                wrapped?.recycle()
+                hardware.close()
+                if (bitmap != null) processor?.process(bitmap)
+            }
+            override fun onFailure(errorCode: Int) { screenshotPending = false }
+        })
     }
     private fun collectText(node: android.view.accessibility.AccessibilityNodeInfo?, out: StringBuilder, depth: Int) {
         if (node == null || depth > 8 || out.length > 1200) return
@@ -26,5 +72,6 @@ class ForegroundAppService : AccessibilityService() {
         for (i in 0 until node.childCount) collectText(node.getChild(i), out, depth + 1)
     }
     override fun onInterrupt() = Unit
+    override fun onDestroy() { handler.removeCallbacks(screenshotLoop); screenshotExecutor.shutdownNow(); processor?.close(); super.onDestroy() }
     companion object { const val ACTION_FOREGROUND_APP = "com.rin4803.boardassistant.FOREGROUND_APP" }
 }

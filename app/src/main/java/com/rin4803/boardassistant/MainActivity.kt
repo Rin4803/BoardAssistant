@@ -34,13 +34,20 @@ class MainActivity : Activity() {
         root.addView(button("อนุญาตเมนูลอยเหนือแอปอื่น") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) })
         root.addView(button("เริ่มเมนูลอยและ Auto Detect") { if (Settings.canDrawOverlays(this)) { startForegroundService(Intent(this, FloatingMenuService::class.java)); startService(Intent(this, BoardOverlayService::class.java)) } else Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show() })
         root.addView(button("ตั้งค่า engine และการวิเคราะห์") { startActivity(Intent(this, EngineSettingsActivity::class.java)) })
-        root.addView(button("เริ่มอ่านหน้าจอ") { requestCapture() })
+        root.addView(button("เริ่มอ่านอัตโนมัติ (ไม่แชร์หน้าจอ)") { startAccessibilityReading() })
+        root.addView(button("ใช้แชร์หน้าจอเป็น fallback") { requestCapture() })
         root.addView(button("หยุดบริการและเมนูลอย") { stopService(Intent(this, ScreenCaptureService::class.java)); stopService(Intent(this, FloatingMenuService::class.java)); stopService(Intent(this, BoardOverlayService::class.java)) })
         root.addView(TextView(this).apply { text = "ผลวิเคราะห์กริด (ต้นแบบ):"; setTextColor(0xFFFFFFFF.toInt()); setPadding(0,20,0,8) })
         board = TextView(this).apply { text = "ยังไม่มีภาพหน้าจอ"; setTextColor(0xFFCBD5E1.toInt()); gravity = Gravity.TOP; setTextIsSelectable(true) }; root.addView(board, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
     private fun requestCapture() { val m = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager; startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE) }
+    private fun startAccessibilityReading() {
+        if (!Settings.canDrawOverlays(this)) { Toast.makeText(this, "กรุณาอนุญาตเมนูลอยก่อน", Toast.LENGTH_SHORT).show(); return }
+        startForegroundService(Intent(this, FloatingMenuService::class.java))
+        startService(Intent(this, BoardOverlayService::class.java))
+        Toast.makeText(this, "เริ่มอ่านผ่าน Accessibility แล้ว ไม่ต้องแชร์หน้าจอ", Toast.LENGTH_SHORT).show()
+    }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) { super.onActivityResult(requestCode, resultCode, data); if (requestCode == REQUEST_CAPTURE && resultCode == RESULT_OK && data != null) { val dm = resources.displayMetrics; if (Settings.canDrawOverlays(this)) startService(Intent(this, BoardOverlayService::class.java)); startForegroundService(Intent(this, ScreenCaptureService::class.java).putExtra("resultCode", resultCode).putExtra("data", data).putExtra("width", dm.widthPixels).putExtra("height", dm.heightPixels)) } }
     override fun onDestroy() { unregisterReceiver(receiver); super.onDestroy() }
     companion object { const val REQUEST_CAPTURE = 1001 }

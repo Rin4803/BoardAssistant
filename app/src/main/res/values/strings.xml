@@ -1,1 +1,1 @@
-<resources><string name="app_name">BoardAssistant</string><string name="accessibility_description">ตรวจจับแอปที่อยู่ด้านหน้าเพื่อระบุว่าเกมกระดานเปิดอยู่ในแอปใด</string></resources>
+<resources><string name="app_name">BoardAssistant</string><string name="accessibility_description">ตรวจจับแอปที่อยู่ด้านหน้าและอ่านภาพกระดานผ่าน Accessibility screenshot บนอุปกรณ์ โดยไม่ใช้การแชร์หน้าจอเมื่อ Android รองรับ</string></resources>
