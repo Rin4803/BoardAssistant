@@ -5,7 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -39,10 +42,17 @@ class FloatingMenuService : Service() {
     private var statusView: TextView? = null
     private val prefs by lazy { getSharedPreferences("floating_menu", MODE_PRIVATE) }
     private val analysisPrefs by lazy { getSharedPreferences("analysis_settings", MODE_PRIVATE) }
+    private var controlReceiverRegistered = false
+    private val controlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_RESET_POSITIONS) resetPositions()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         startAssistantNotification()
+        registerControlReceiver()
         scanOn = prefs.getBoolean("scan_on", true)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -68,6 +78,18 @@ class FloatingMenuService : Service() {
         }
         attachDragAndTap(bubble, bubbleParams!!, "bubble_x", "bubble_y") { togglePanel() }
         wm.addView(bubble, bubbleParams)
+    }
+
+    private fun registerControlReceiver() {
+        if (controlReceiverRegistered) return
+        val filter = IntentFilter(ACTION_RESET_POSITIONS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(controlReceiver, filter)
+        }
+        controlReceiverRegistered = true
     }
 
     private fun startAssistantNotification() {
@@ -392,6 +414,10 @@ class FloatingMenuService : Service() {
     private fun Int.dp() = (this * resources.displayMetrics.density).roundToInt()
 
     override fun onDestroy() {
+        if (controlReceiverRegistered) {
+            try { unregisterReceiver(controlReceiver) } catch (_: IllegalArgumentException) {}
+            controlReceiverRegistered = false
+        }
         removePanel()
         try {
             if (::bubble.isInitialized) wm.removeViewImmediate(bubble)
@@ -406,5 +432,6 @@ class FloatingMenuService : Service() {
     companion object {
         const val ACTION_SCAN = "com.rin4803.boardassistant.SCAN"
         const val ACTION_OVERLAY_OPTIONS = "com.rin4803.boardassistant.OVERLAY_OPTIONS"
+        const val ACTION_RESET_POSITIONS = "com.rin4803.boardassistant.RESET_POSITIONS"
     }
 }
