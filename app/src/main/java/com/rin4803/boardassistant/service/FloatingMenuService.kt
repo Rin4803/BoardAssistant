@@ -82,6 +82,7 @@ class FloatingMenuService : Service() {
         }
         attachDragAndTap(bubble, bubbleParams!!, "bubble_x", "bubble_y") { togglePanel() }
         wm.addView(bubble, bubbleParams)
+        prefs.edit().putBoolean("assistant_active", true).apply()
     }
 
     private fun registerControlReceiver() {
@@ -194,22 +195,31 @@ class FloatingMenuService : Service() {
         }
         box.addView(gameLabel)
 
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(toggleTile("↗  ลูกศร", "arrows_on", true, prefs, ACTION_OVERLAY_OPTIONS), weightedParams())
-        row1.addView(toggleTile("♟  ตัวหมากที่อ่านได้", "pieces_on", true, prefs, ACTION_OVERLAY_OPTIONS), weightedParams())
-        box.addView(row1)
-
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(toggleTile("♙  เฉพาะตาเรา", "our_side_only", true, analysisPrefs, ACTION_OVERLAY_OPTIONS), weightedParams())
-        row2.addView(toggleTile("▶  อ่านกระดาน", "scan_on", true, prefs, ACTION_SCAN) {
+        val scanControl = toggleTile(
+            "อ่านกระดาน",
+            "scan_on",
+            true,
+            prefs,
+            ACTION_SCAN
+        ) {
             scanOn = prefs.getBoolean("scan_on", true)
-        }, weightedParams())
-        box.addView(row2)
+        }.apply {
+            textSize = 14f
+            minHeight = 56.dp()
+            minimumHeight = 56.dp()
+        }
+        box.addView(scanControl, LinearLayout.LayoutParams(-1, 58.dp()).apply {
+            topMargin = 8.dp()
+        })
 
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row3.addView(actionTile("⚙  ตั้งค่าเกม", "เลือกหมากรุก/หมากฮอสและกติกา") { openSettings() }, weightedParams())
-        row3.addView(actionTile("↻  รีเซ็ตตำแหน่ง", "คืนตำแหน่งปุ่มและแผงเมนู") { resetPositions() }, weightedParams())
-        box.addView(row3)
+        val hint = TextView(this).apply {
+            text = "ลากปุ่ม ♞ เพื่อย้ายตำแหน่ง • แตะ ⚙ เพื่อตั้งค่า"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFBDB5D7.toInt())
+            setPadding(0, 8.dp(), 0, 0)
+        }
+        box.addView(hint)
 
         statusView = TextView(this).apply {
             textSize = 12f
@@ -262,7 +272,11 @@ class FloatingMenuService : Service() {
         }
 
         fun render(enabled: Boolean) {
-            button.text = "$label\n${if (enabled) "เปิด" else "ปิด"}"
+            button.text = if (key == "scan_on") {
+                if (enabled) "หยุดอ่านกระดาน" else "เริ่มอ่านกระดาน"
+            } else {
+                "$label\\n${if (enabled) "เปิด" else "ปิด"}"
+            }
             button.background = rounded(
                 if (enabled) 0xFF765FD0.toInt() else 0xFF30285C.toInt(),
                 Color.TRANSPARENT,
@@ -432,6 +446,7 @@ class FloatingMenuService : Service() {
         } catch (_: RuntimeException) {
             // The overlay may already have been detached by Android.
         }
+        prefs.edit().putBoolean("assistant_active", false).apply()
         super.onDestroy()
     }
 
