@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var statusTitle: TextView
     private lateinit var statusSummary: TextView
     private lateinit var startButton: TextView
+    private lateinit var permissionCard: LinearLayout
     private lateinit var permissionSummary: TextView
     private lateinit var permissionButton: TextView
     private lateinit var gameSummary: TextView
@@ -156,7 +157,7 @@ class MainActivity : Activity() {
         statusCard.addView(engineStatus)
         page.addView(statusCard, sectionParams())
 
-        val permissionCard = card()
+        permissionCard = card()
         permissionCard.addView(sectionLabel("การอนุญาต"))
         permissionSummary = bodyText("")
         permissionCard.addView(permissionSummary)
@@ -361,6 +362,8 @@ class MainActivity : Activity() {
             !isAccessibilityEnabled() && !floatingPrefs.getBoolean("capture_active", false) -> "เปิดสิทธิ์อ่านหน้าจอ"
             else -> "ตรวจสอบสิทธิ์แล้ว"
         }
+        permissionCard.visibility = if (Settings.canDrawOverlays(this) && (isAccessibilityEnabled() || floatingPrefs.getBoolean("capture_active", false))) View.GONE else View.VISIBLE
+
         val mode = GameRules.mode(analysisPrefs)
         val rule = GameRules.selectedOption(analysisPrefs, mode)
         gameSummary.text = "${GameRules.modeTitle(mode)}\n${rule.title}"
