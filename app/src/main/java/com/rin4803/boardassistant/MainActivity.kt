@@ -271,12 +271,16 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "เปิด BoardAssistant ในรายการ Accessibility แล้วกลับมากดเริ่มอีกครั้ง", Toast.LENGTH_LONG).show()
                 return
             }
-            floatingPrefs.edit().putBoolean("scan_on", true).apply()
+            floatingPrefs.edit()
+                .putBoolean("scan_on", true)
+                .putBoolean("assistant_active", true)
+                .apply()
             try {
                 startForegroundService(Intent(this, FloatingMenuService::class.java))
                 startService(Intent(this, BoardOverlayService::class.java))
                 Toast.makeText(this, "เริ่มอ่านกระดานแล้ว", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
+                floatingPrefs.edit().putBoolean("assistant_active", false).apply()
                 Toast.makeText(this, "เริ่มบริการไม่สำเร็จ • ตรวจสอบสิทธิ์เมนูลอย", Toast.LENGTH_LONG).show()
             }
         } else {
