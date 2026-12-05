@@ -18,6 +18,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import com.rin4803.boardassistant.service.FloatingMenuService
@@ -39,6 +40,7 @@ class ScreenCaptureService : Service() {
     private var width = 0
     private var height = 0
     private var frameProcessor: BoardFrameProcessor? = null
+    private var captureThread: HandlerThread? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -102,6 +104,7 @@ class ScreenCaptureService : Service() {
         )
 
         frameProcessor = BoardFrameProcessor(applicationContext)
+        captureThread = HandlerThread("BoardAssistantCapture").apply { start() }
         reader!!.setOnImageAvailableListener({ imageReader ->
             imageReader.acquireLatestImage()?.use { image ->
                 if (!scanEnabled) return@use
@@ -129,7 +132,7 @@ class ScreenCaptureService : Service() {
                     )
                 }
             }
-        }, Handler(Looper.getMainLooper()))
+        }, Handler(captureThread!!.looper))
     }
 
     private fun createChannel() {
@@ -153,6 +156,8 @@ class ScreenCaptureService : Service() {
             scanReceiverRegistered = false
         }
         reader?.setOnImageAvailableListener(null, null)
+        captureThread?.quitSafely()
+        captureThread = null
         virtualDisplay?.release()
         virtualDisplay = null
         reader?.close()
