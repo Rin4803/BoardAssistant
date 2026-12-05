@@ -5,12 +5,15 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -30,7 +33,17 @@ import java.util.concurrent.Executors
 /** Optional MediaProjection fallback. The normal path uses Accessibility screenshots. */
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
     private var reader: ImageReader? = null
+    private var scanEnabled = true
+    private var scanReceiverRegistered = false
+    private val scanReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == FloatingMenuService.ACTION_SCAN) {
+                setScanningEnabled(intent.getBooleanExtra("enabled", true))
+            }
+        }
+    }
     private var width = 0
     private var height = 0
     private var detectedRect: RectF? = null
@@ -48,6 +61,38 @@ class ScreenCaptureService : Service() {
     private var playerIsWhite = true
     private var lastRuleToken: String? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        scanEnabled = getSharedPreferences("floating_menu", Context.MODE_PRIVATE)
+            .getBoolean("scan_on", true)
+        val filter = IntentFilter(FloatingMenuService.ACTION_SCAN)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(scanReceiver, filter)
+        }
+        scanReceiverRegistered = true
+    }
+
+    private fun setScanningEnabled(enabled: Boolean) {
+        scanEnabled = enabled
+        lastFrameSignature = null
+        stableFrames = 0
+        virtualDisplay?.setSurface(if (enabled) reader?.surface else null)
+        if (!enabled) {
+            sendBroadcast(
+                Intent(ACTION_BOARD).setPackage(packageName)
+                    .putExtra("size", 0)
+                    .putExtra("left", -1f).putExtra("top", -1f)
+                    .putExtra("right", -1f).putExtra("bottom", -1f)
+                    .putExtra("piecesComplete", false)
+                    .putExtra("unknownSquares", 0)
+                    .putExtra("analysisStatus", "หยุดอ่านหน้าจอแล้ว")
+            )
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         startForeground(41, notification())
@@ -64,19 +109,20 @@ class ScreenCaptureService : Service() {
             intent.getParcelableExtra("data")!!
         )
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        projection!!.createVirtualDisplay(
+        virtualDisplay = projection!!.createVirtualDisplay(
             "BoardAssistant",
             width,
             height,
             resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader!!.surface,
+            if (scanEnabled) reader!!.surface else null,
             null,
             null
         )
 
         reader!!.setOnImageAvailableListener({ imageReader ->
             imageReader.acquireLatestImage()?.use { image ->
+                if (!scanEnabled) return@use
                 val plane = image.planes[0]
                 val buffer = plane.buffer
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -263,6 +309,12 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onDestroy() {
+        if (scanReceiverRegistered) {
+            try { unregisterReceiver(scanReceiver) } catch (_: IllegalArgumentException) {}
+            scanReceiverRegistered = false
+        }
+        virtualDisplay?.release()
+        virtualDisplay = null
         reader?.close()
         projection?.stop()
         analysisExecutor.shutdownNow()
