@@ -10,6 +10,8 @@ class UciEngine(private val executable: String) {
     private var process: Process? = null
     private var input: BufferedReader? = null
     private var output: OutputStreamWriter? = null
+    private var configuredMultiPv = -1
+    private var baseOptionsConfigured = false
 
     @Synchronized fun start(): Boolean = try {
         process = ProcessBuilder(executable).redirectErrorStream(true).start()
@@ -17,7 +19,13 @@ class UciEngine(private val executable: String) {
         send("uci"); waitFor("uciok", 3000); true
     } catch (_: Exception) { stop(); false }
 
-    @Synchronized fun configure(depth: Int, multiPv: Int) { send("setoption name MultiPV value ${multiPv.coerceIn(1, 3)}"); send("setoption name Threads value 1"); send("setoption name Hash value 32"); send("isready"); waitFor("readyok", 3000); send("setoption name UCI_LimitStrength value false"); depth.coerceIn(1, 18) }
+    @Synchronized fun configure(depth: Int, multiPv: Int) {
+        var changed = false
+        if (!baseOptionsConfigured) { send("setoption name Threads value 1"); send("setoption name Hash value 32"); send("setoption name UCI_LimitStrength value false"); baseOptionsConfigured = true; changed = true }
+        val requested = multiPv.coerceIn(1, 3)
+        if (configuredMultiPv != requested) { send("setoption name MultiPV value $requested"); configuredMultiPv = requested; changed = true }
+        if (changed) { send("isready"); waitFor("readyok", 3000) }
+    }
 
     @Synchronized fun analyse(fen: String, depth: Int, multiPv: Int = 1): List<EngineLine> {
         if (process?.isAlive != true && !start()) return emptyList()
@@ -40,5 +48,5 @@ class UciEngine(private val executable: String) {
     }
     private fun send(command: String) { output?.apply { write(command); write("\n"); flush() } }
     private fun waitFor(token: String, timeoutMs: Long) { val until = System.currentTimeMillis() + timeoutMs; while (System.currentTimeMillis() < until) { if (input?.readLine()?.contains(token) == true) return } }
-    fun stop() { try { send("quit"); process?.waitFor(300, TimeUnit.MILLISECONDS) } catch (_: Exception) {}; process?.destroy(); process=null; input=null; output=null }
+    fun stop() { try { send("quit"); process?.waitFor(300, TimeUnit.MILLISECONDS) } catch (_: Exception) {}; process?.destroy(); process=null; input=null; output=null; configuredMultiPv=-1; baseOptionsConfigured=false }
 }

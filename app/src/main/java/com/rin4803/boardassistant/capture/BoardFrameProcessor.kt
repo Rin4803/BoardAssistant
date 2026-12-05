@@ -29,7 +29,7 @@ class BoardFrameProcessor(private val context: Context) {
     fun process(frame: Bitmap) {
         try {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastDetectAt > 1500L || detectedRect == null) {
+            if (now - lastDetectAt > 3000L || detectedRect == null) {
                 AutoBoardDetector.detect(frame)?.let { detectedRect = it.rect; detectedGrid = it.gridSize; detectedConfidence = it.confidence }
                 lastDetectAt = now
             }

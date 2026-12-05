@@ -22,7 +22,7 @@ class ForegroundAppService : AccessibilityService() {
     private val screenshotLoop = object : Runnable {
         override fun run() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && foregroundPackage != null && foregroundPackage != packageName && !screenshotPending) requestScreenshot()
-            handler.postDelayed(this, 1500L)
+            handler.postDelayed(this, 700L)
         }
     }
 
