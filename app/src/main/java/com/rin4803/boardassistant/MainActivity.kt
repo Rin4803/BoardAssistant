@@ -257,7 +257,7 @@ class MainActivity : Activity() {
     }
 
     private fun handleMainAction() {
-        val active = floatingPrefs.getBoolean("assistant_active", false)
+        val active = floatingPrefs.getBoolean("assistant_active", false) || floatingPrefs.getBoolean("capture_active", false)
         val scanning = floatingPrefs.getBoolean("scan_on", true)
 
         if (!active) {
