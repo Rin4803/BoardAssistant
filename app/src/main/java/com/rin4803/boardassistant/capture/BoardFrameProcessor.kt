@@ -48,7 +48,6 @@ class BoardFrameProcessor(private val context: Context) {
                 previousPieces = null
                 lastFen = null
                 whiteToMove = true
-                recognizer = null
                 lastRuleToken = ruleToken
             }
 
