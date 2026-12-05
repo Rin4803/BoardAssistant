@@ -113,7 +113,7 @@ object GameRules {
         val gameMode = mode(preferences)
         val option = selectedOption(preferences, gameMode)
         return if (supportsCurrentAnalysis(preferences)) {
-            "พร้อมอ่านหมากรุกสากลและวิเคราะห์ด้วย Stockfish เมื่ออ่านครบ 64 ช่อง"
+            "Stockfish พร้อมวิเคราะห์หมากรุกสากล แต่การอ่านตัวหมากอัตโนมัติรุ่นนี้ยังจำกัดชุดภาพ Chess.com และต้องอ่านครบ 64 ช่อง"
         } else {
             "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบอ่านหมากและ Engine สำหรับกติกานี้ยังอยู่ระหว่างพัฒนา"
         }
