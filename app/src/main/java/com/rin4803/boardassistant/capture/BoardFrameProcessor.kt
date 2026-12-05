@@ -68,6 +68,7 @@ class BoardFrameProcessor(private val context: Context) {
                     detectedGrid = rule.boardSize
                     lastSignature = null
                     stableFrames = 0
+                    previousPieces = null
                     analysisSequence++
                     lastFen = null
                 }
@@ -114,11 +115,10 @@ class BoardFrameProcessor(private val context: Context) {
                 } else if (previousPieces != pieces) {
                     whiteToMove = !whiteToMove
                 }
-                previousPieces = pieces
-
                 val position = ChessPosition(pieceResult.board, whiteToMove)
                 positionValid = position.isStructurallyValid()
                 if (positionValid) {
+                    previousPieces = pieces
                     fen = position.fen()
                     val onlyOurSide = preferences.getBoolean("our_side_only", true)
                     val ourTurn = whiteToMove == playerIsWhite
@@ -154,6 +154,7 @@ class BoardFrameProcessor(private val context: Context) {
                         }
                     }
                 } else {
+                    previousPieces = null
                     analysisSequence++
                     lastFen = null
                 }
