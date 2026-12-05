@@ -56,10 +56,20 @@ class BoardFrameProcessor(private val context: Context) {
 
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastDetectAt > 3000L || detectedRect == null) {
-                AutoBoardDetector.detect(frame, rule.boardSize)?.let {
-                    detectedRect = it.rect
-                    detectedGrid = it.gridSize
-                    detectedConfidence = it.confidence
+                val detection = AutoBoardDetector.detect(frame, rule.boardSize)
+                if (detection != null) {
+                    detectedRect = detection.rect
+                    detectedGrid = detection.gridSize
+                    detectedConfidence = detection.confidence
+                } else {
+                    // Never keep drawing/analysing an old board rectangle after the board disappears.
+                    detectedRect = null
+                    detectedConfidence = 0f
+                    detectedGrid = rule.boardSize
+                    lastSignature = null
+                    stableFrames = 0
+                    analysisSequence++
+                    lastFen = null
                 }
                 lastDetectAt = now
             }
