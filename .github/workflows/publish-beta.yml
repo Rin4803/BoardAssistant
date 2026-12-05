@@ -1,4 +1,4 @@
-name: Publish Android beta
+name: Publish BoardAssistant Android beta
 
 on:
   push:
