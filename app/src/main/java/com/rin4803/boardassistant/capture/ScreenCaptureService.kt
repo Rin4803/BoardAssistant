@@ -10,8 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -21,15 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
-import com.rin4803.boardassistant.engine.ChessPosition
-import com.rin4803.boardassistant.engine.EngineManager
-import com.rin4803.boardassistant.engine.GameRules
 import com.rin4803.boardassistant.service.FloatingMenuService
-import com.rin4803.boardassistant.vision.AutoBoardDetector
-import com.rin4803.boardassistant.vision.BoardAnalyzer
-import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
-import java.util.concurrent.Executors
 
 /** Optional MediaProjection fallback. The normal path uses Accessibility screenshots. */
 class ScreenCaptureService : Service() {
@@ -47,20 +37,7 @@ class ScreenCaptureService : Service() {
     }
     private var width = 0
     private var height = 0
-    private var detectedRect: RectF? = null
-    private var detectedGrid = 8
-    private var detectedConfidence = 0f
-    private var lastDetectAt = 0L
-    private var lastFrameSignature: Long? = null
-    private var stableFrames = 0
-    private var recognizer: ChessComPieceRecognizer? = null
-    private val analysisExecutor = Executors.newSingleThreadExecutor()
-    private var engineManager: EngineManager? = null
-    private var lastFen: String? = null
-    private var previousPieces: String? = null
-    private var whiteToMove = true
-    private var playerIsWhite = true
-    private var lastRuleToken: String? = null
+    private var frameProcessor: BoardFrameProcessor? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -125,140 +102,33 @@ class ScreenCaptureService : Service() {
             null
         )
 
+        frameProcessor = BoardFrameProcessor(applicationContext)
         reader!!.setOnImageAvailableListener({ imageReader ->
             imageReader.acquireLatestImage()?.use { image ->
                 if (!scanEnabled) return@use
+
+                // ImageReader rows may contain padding. Copy using rowStride first,
+                // then crop to the actual screen width before processing.
                 val plane = image.planes[0]
-                val buffer = plane.buffer
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                bitmap.copyPixelsFromBuffer(buffer)
-
-                val preferences = getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
-                val gameMode = GameRules.mode(preferences)
-                val ruleId = GameRules.variantId(preferences, gameMode)
-                val rule = GameRules.selectedOption(preferences, gameMode)
-                val ruleToken = "$gameMode/$ruleId"
-
-                if (lastRuleToken != ruleToken) {
-                    detectedRect = null
-                    detectedGrid = rule.boardSize
-                    detectedConfidence = 0f
-                    lastDetectAt = 0L
-                    lastFrameSignature = null
-                    stableFrames = 0
-                    previousPieces = null
-                    lastFen = null
-                    whiteToMove = true
-                    lastRuleToken = ruleToken
-                }
-
-                if (SystemClock.elapsedRealtime() - lastDetectAt > 1500L || detectedRect == null) {
-                    AutoBoardDetector.detect(bitmap, rule.boardSize)?.let { detection ->
-                        detectedRect = detection.rect
-                        detectedGrid = detection.gridSize
-                        detectedConfidence = detection.confidence
-                    }
-                    lastDetectAt = SystemClock.elapsedRealtime()
-                }
-
-                val rect = detectedRect?.takeIf { detectedGrid == rule.boardSize }
-                val boardResult = if (rect != null) {
-                    BoardAnalyzer.analyze(
-                        bitmap,
-                        rect.left.toInt(), rect.top.toInt(),
-                        rect.right.toInt(), rect.bottom.toInt(),
-                        detectedGrid
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val paddedWidth = (rowStride / pixelStride).coerceAtLeast(width)
+                val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                try {
+                    plane.buffer.rewind()
+                    padded.copyPixelsFromBuffer(plane.buffer)
+                    val frame = if (paddedWidth == width) padded else
+                        Bitmap.createBitmap(padded, 0, 0, width, height)
+                    if (frame !== padded) padded.recycle()
+                    frameProcessor?.process(frame) ?: frame.recycle()
+                } catch (error: Exception) {
+                    if (!padded.isRecycled) padded.recycle()
+                    sendBroadcast(
+                        Intent(ACTION_BOARD).setPackage(packageName)
+                            .putExtra("size", 0)
+                            .putExtra("analysisStatus", "อ่านภาพหน้าจอไม่สำเร็จ • ลองเริ่มอ่านใหม่")
                     )
-                } else {
-                    null
                 }
-
-                val signature = rect?.let { frameSignature(bitmap, it, detectedGrid) }
-                stableFrames = if (signature != null && signature == lastFrameSignature) stableFrames + 1 else 1
-                lastFrameSignature = signature
-
-                val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
-                    rect != null && detectedGrid == 8 && stableFrames >= 2
-                val recognizerInstance = if (canAnalyse) {
-                    recognizer ?: ChessComPieceRecognizer(this).also { recognizer = it }
-                } else {
-                    null
-                }
-                val pieceResult = recognizerInstance?.recognize(
-                    bitmap,
-                    rect!!.left.toInt(), rect.top.toInt(),
-                    rect.right.toInt(), rect.bottom.toInt()
-                )
-                val pieceRows = pieceResult?.board?.joinToString("/") { String(it) }
-                var fen: String? = null
-
-                if (pieceResult?.complete == true && pieceRows != null) {
-                    if (previousPieces == null) {
-                        playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
-                        whiteToMove = playerIsWhite
-                    } else if (previousPieces != pieceRows) {
-                        whiteToMove = !whiteToMove
-                    }
-                    previousPieces = pieceRows
-                    fen = ChessPosition(pieceResult.board, whiteToMove).fen()
-                    if (fen != lastFen) {
-                        lastFen = fen
-                        val position = ChessPosition(
-                            pieceResult.board.map { it.copyOf() }.toTypedArray(),
-                            whiteToMove
-                        )
-                        val boardRect = rect ?: RectF()
-                        analysisExecutor.execute {
-                            val lines = (engineManager ?: EngineManager(this).also { engineManager = it })
-                                .analyse(position)
-                            sendBroadcast(
-                                Intent(ACTION_ANALYSIS).setPackage(packageName)
-                                    .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
-                                    .putStringArrayListExtra("scores", ArrayList(lines.map { (it.scoreCp ?: 0).toString() }))
-                                    .putExtra("fen", position.fen())
-                                    .putExtra("gameMode", gameMode)
-                                    .putExtra("ruleId", ruleId)
-                                    .putExtra("ruleLabel", rule.title)
-                                    .putExtra("left", boardRect.left)
-                                    .putExtra("top", boardRect.top)
-                                    .putExtra("right", boardRect.right)
-                                    .putExtra("bottom", boardRect.bottom)
-                            )
-                        }
-                    }
-                }
-
-                val analysisStatus = when {
-                    !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
-                    rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
-                    pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
-                    !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
-                    else -> "อ่านตัวหมากครบ • พร้อมส่งตำแหน่งให้ Stockfish"
-                }
-
-                sendBroadcast(
-                    Intent(ACTION_BOARD).setPackage(packageName)
-                        .putExtra("size", boardResult?.size ?: 0)
-                        .putExtra("confidence", boardResult?.confidence ?: 0f)
-                        .putExtra("detectionConfidence", detectedConfidence)
-                        .putExtra("stableFrames", stableFrames)
-                        .putExtra("left", rect?.left ?: -1f)
-                        .putExtra("top", rect?.top ?: -1f)
-                        .putExtra("right", rect?.right ?: -1f)
-                        .putExtra("bottom", rect?.bottom ?: -1f)
-                        .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
-                        .putExtra("pieces", pieceRows ?: "")
-                        .putExtra("fen", fen ?: "")
-                        .putExtra("sideToMove", if (whiteToMove) "white" else "black")
-                        .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
-                        .putExtra("piecesComplete", pieceResult?.complete == true)
-                        .putExtra("unknownSquares", pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize)
-                        .putExtra("gameMode", gameMode)
-                        .putExtra("ruleId", ruleId)
-                        .putExtra("ruleLabel", rule.title)
-                        .putExtra("analysisStatus", analysisStatus)
-                )
-                bitmap.recycle()
             }
         }, Handler(Looper.getMainLooper()))
     }
@@ -317,12 +187,15 @@ class ScreenCaptureService : Service() {
             try { unregisterReceiver(scanReceiver) } catch (_: IllegalArgumentException) {}
             scanReceiverRegistered = false
         }
+        reader?.setOnImageAvailableListener(null, null)
         virtualDisplay?.release()
         virtualDisplay = null
         reader?.close()
+        reader = null
         projection?.stop()
-        analysisExecutor.shutdownNow()
-        engineManager?.close()
+        projection = null
+        frameProcessor?.close()
+        frameProcessor = null
         getSharedPreferences("floating_menu", Context.MODE_PRIVATE)
             .edit().putBoolean("capture_active", false).apply()
         super.onDestroy()
