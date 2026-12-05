@@ -45,7 +45,14 @@ class FloatingMenuService : Service() {
     private var controlReceiverRegistered = false
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_RESET_POSITIONS) resetPositions()
+            when (intent?.action) {
+                ACTION_RESET_POSITIONS -> resetPositions()
+                ACTION_SCAN -> {
+                    scanOn = intent.getBooleanExtra("enabled", prefs.getBoolean("scan_on", true))
+                    refreshOpenPanel()
+                }
+                ACTION_OVERLAY_OPTIONS -> refreshOpenPanel()
+            }
         }
     }
 
@@ -87,7 +94,11 @@ class FloatingMenuService : Service() {
 
     private fun registerControlReceiver() {
         if (controlReceiverRegistered) return
-        val filter = IntentFilter(ACTION_RESET_POSITIONS)
+        val filter = IntentFilter().apply {
+            addAction(ACTION_RESET_POSITIONS)
+            addAction(ACTION_SCAN)
+            addAction(ACTION_OVERLAY_OPTIONS)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -128,6 +139,12 @@ class FloatingMenuService : Service() {
             .setContentIntent(launch)
             .build()
         startForeground(71, notification)
+    }
+
+    private fun refreshOpenPanel() {
+        if (!expanded) return
+        removePanel()
+        showPanel()
     }
 
     private fun togglePanel() {
