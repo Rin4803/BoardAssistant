@@ -111,7 +111,7 @@ class BoardFrameProcessor(private val context: Context) {
             if (pieceResult?.complete == true && pieces != null) {
                 if (previousPieces == null) {
                     playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
-                    whiteToMove = playerIsWhite
+                    whiteToMove = resolveSideToMove(preferences, playerIsWhite)
                 } else if (previousPieces != pieces) {
                     whiteToMove = !whiteToMove
                 }
@@ -200,7 +200,61 @@ class BoardFrameProcessor(private val context: Context) {
         }
     }
 
-    private fun resolvePlayerSide(
+    private fun resolveSideToMove(
+        preferences: android.content.SharedPreferences,
+        defaultSide: Boolean
+    ): Boolean = when (preferences.getString("side_to_move", "auto")) {
+        "white" -> true
+        "black" -> false
+        else -> defaultSide
+    }
+        board: Array<CharArray>,
+        preferences: android.content.SharedPreferences
+    ): Boolean {
+        val pref = preferences.getString("player_side", "auto")
+        if (pref == "white") return true
+        if (pref == "black") return false
+        var white = 0
+        var black = 0
+        for (row in 6..7) {
+            for (piece in board[row]) {
+                if (piece.isUpperCase()) white++
+                if (piece.isLowerCase()) black++
+            }
+        }
+        return if (white + black > 0) white >= black else true
+    }
+
+    private fun signature(bitmap: Bitmap, rect: RectF, grid: Int): Long {
+        var hash = 1125899906842597L
+        val l = rect.left.toInt().coerceIn(0, bitmap.width - 1)
+        val t = rect.top.toInt().coerceIn(0, bitmap.height - 1)
+        val r = rect.right.toInt().coerceIn(l + 1, bitmap.width)
+        val b = rect.bottom.toInt().coerceIn(t + 1, bitmap.height)
+        val sampleGrid = grid.coerceIn(2, 10)
+        for (row in 0 until sampleGrid) for (col in 0 until sampleGrid) {
+            val x = l + ((col + .5f) * (r - l) / sampleGrid).toInt()
+            val y = t + ((row + .5f) * (b - t) / sampleGrid).toInt()
+            hash = hash * 31 + bitmap.getPixel(
+                x.coerceIn(0, bitmap.width - 1),
+                y.coerceIn(0, bitmap.height - 1)
+            )
+        }
+        return hash
+    }
+
+    fun close() {
+        closed = true
+        analysisSequence++
+        executor.shutdownNow()
+        engine?.close()
+    }
+
+    companion object {
+        const val ACTION_BOARD = "com.rin4803.boardassistant.BOARD_RESULT"
+        const val ACTION_ANALYSIS = "com.rin4803.boardassistant.ANALYSIS_RESULT"
+    }
+}
         board: Array<CharArray>,
         preferences: android.content.SharedPreferences
     ): Boolean {
