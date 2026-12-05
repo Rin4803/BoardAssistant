@@ -20,11 +20,14 @@ object AutoBoardDetector {
             // Chess.com commonly renders the board edge-to-edge. Allow a candidate
             // almost as wide as the display so a high-contrast sub-grid cannot win.
             val maxSide = (min(small.width, small.height) * 0.995f).toInt()
+            val gridSizes = preferredGridSize
+                ?.takeIf { it == 8 || it == 10 }
+                ?.let { intArrayOf(it) }
+                ?: intArrayOf(8, 10)
             var side = minSide
             while (side <= maxSide) {
                 val step = max(12, side / 12)
                 for (top in 0..(small.height - side) step step) for (left in 0..(small.width - side) step step) {
-                    val gridSizes = if (preferredGridSize == 8 || preferredGridSize == 10) intArrayOf(preferredGridSize) else intArrayOf(8, 10)
                     for (grid in gridSizes) {
                             val textureScore = scoreGrid(small, left, top, side, grid)
                             val widthRatio = side.toFloat() / min(small.width, small.height).toFloat()
