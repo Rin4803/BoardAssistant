@@ -115,7 +115,7 @@ class BoardFrameProcessor(private val context: Context) {
                             pieceResult.board.map { it.copyOf() }.toTypedArray(),
                             whiteToMove
                         )
-                        val boardRect = rect
+                        val boardRect = rect ?: RectF()
                         executor.execute {
                             val lines = (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
                             val moves = ArrayList(lines.map { it.move })
