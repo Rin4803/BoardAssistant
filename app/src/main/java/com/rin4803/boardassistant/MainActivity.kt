@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var permissionSummary: TextView
     private lateinit var permissionButton: TextView
     private lateinit var gameSummary: TextView
+    private lateinit var boardCard: LinearLayout
     private lateinit var boardSummary: TextView
     private lateinit var boardDetails: TextView
     private lateinit var detailButton: TextView
@@ -180,10 +181,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(12) })
         page.addView(gameCard, sectionParams())
 
-        val boardCard = card()
+        boardCard = card().apply { visibility = View.GONE }
         boardCard.addView(sectionLabel("ผลการอ่านกระดาน"))
         boardSummary = TextView(this).apply {
-            text = "ยังไม่มีข้อมูลกระดาน"
+            text = "กำลังรอการตรวจพบกระดาน"
             textSize = 15f
             setTextColor(Color.WHITE)
         }
@@ -191,7 +192,7 @@ class MainActivity : Activity() {
         detailButton = actionButton("ดูรายละเอียด", false) {
             detailsExpanded = !detailsExpanded
             boardDetails.visibility = if (detailsExpanded) View.VISIBLE else View.GONE
-            detailButton.text = if (detailsExpanded) "ซ่อนรายละเอียด" else "ดูรายละเอียด"
+            detailButton.text = if (detailsExpanded) "ซ่อนรายละเอียด" else "รายละเอียดเพิ่มเติม"
         }
         boardCard.addView(detailButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
             topMargin = dp(10)
@@ -221,6 +222,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateBoardResult(intent: Intent) {
+        boardCard.visibility = View.VISIBLE
         val size = intent.getIntExtra("size", 0)
         val complete = intent.getBooleanExtra("piecesComplete", false)
         val unknown = intent.getIntExtra("unknownSquares", 0)
