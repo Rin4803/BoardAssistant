@@ -142,7 +142,6 @@ class ScreenCaptureService : Service() {
                     lastDetectAt = 0L
                     lastFrameSignature = null
                     stableFrames = 0
-                    recognizer = null
                     previousPieces = null
                     lastFen = null
                     whiteToMove = true
