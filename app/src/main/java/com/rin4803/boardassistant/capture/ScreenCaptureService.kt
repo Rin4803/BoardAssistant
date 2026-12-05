@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -55,8 +56,6 @@ class ScreenCaptureService : Service() {
 
     private fun setScanningEnabled(enabled: Boolean) {
         scanEnabled = enabled
-        lastFrameSignature = null
-        stableFrames = 0
         virtualDisplay?.setSurface(if (enabled) reader?.surface else null)
         if (!enabled) {
             sendBroadcast(
