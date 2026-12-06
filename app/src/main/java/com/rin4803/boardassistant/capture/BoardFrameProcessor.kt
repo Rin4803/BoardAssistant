@@ -153,7 +153,7 @@ class BoardFrameProcessor(private val context: Context) {
             val pieces = (accessibilityCheckers?.board ?: pieceResult?.board)
                 ?.joinToString("/") { String(it) }
             val piecesComplete = accessibilityCheckers != null ||
-                (pieceResult?.complete == true && accessibilityPosition != null)
+                (pieceResult?.complete == true && positionValid)
             val piecesConfidence = accessibilityCheckers?.confidence
                 ?: pieceResult?.confidence ?: 0f
             val unknownSquares = if (accessibilityCheckers != null) 0
