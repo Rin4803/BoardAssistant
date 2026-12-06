@@ -138,7 +138,8 @@ object AccessibilityBoardReader {
         val lowerAllText = allText.lowercase(Locale.ROOT)
         val preferDraughts = gameMode.equals("checkers", ignoreCase = true) ||
             Regex("(checkers|draughts|makhos|dama)").containsMatchIn(lowerPackage) ||
-            Regex("\\b(checker|draughts|crowned|man|dam)\\b").containsMatchIn(lowerAllText)
+            Regex("\\b(checker|draughts|crowned|man|dam)\\b").containsMatchIn(lowerAllText) ||
+            Regex("\\bred\\s+(?:man|king|checker)\\b").containsMatchIn(lowerAllText)
 
         val fenMatch = fenPattern.find(allText)
         val parsedFen = fenMatch?.let { parseFen(it.groupValues) }
