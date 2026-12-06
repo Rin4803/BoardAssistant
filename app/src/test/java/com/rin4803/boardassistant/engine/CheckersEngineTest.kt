@@ -117,6 +117,9 @@ class CheckersEngineTest {
         board[1][5] = 'b' // f9
         val moves = CheckersEngine.legalMoveNotations(board, true, "international")
         assertTrue(moves.contains("c8-e10-g8"))
+        val result = CheckersEngine.resultingBoardAfterMove(board, true, "international", "c8-e10-g8")
+        assertTrue(result != null)
+        assertTrue(result!![2][6] == 'W') // g8 remains a king after the multi-capture
     }
 
     @Test

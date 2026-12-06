@@ -11,7 +11,11 @@ import kotlin.math.max
 object CheckersEngine {
     data class Line(val move: String, val score: Int, val captured: Int)
 
-    private data class Move(val path: List<Int>, val capturedSquares: Set<Int>) {
+    private data class Move(
+        val path: List<Int>,
+        val capturedSquares: Set<Int>,
+        val promoted: Boolean = false
+    ) {
         val captured: Int get() = capturedSquares.size
         fun notation(size: Int): String = path.joinToString("-") { squareName(it, size) }
     }
@@ -93,6 +97,17 @@ object CheckersEngine {
     internal fun legalMoveNotations(board: Array<CharArray>, redToMove: Boolean, variant: String): List<String> =
         legalMoves(board, redToMove, variant).map { it.notation(board.size) }
 
+    internal fun resultingBoardAfterMove(
+        board: Array<CharArray>,
+        redToMove: Boolean,
+        variant: String,
+        notation: String
+    ): Array<CharArray>? {
+        val move = legalMoves(board, redToMove, variant).firstOrNull { it.notation(board.size) == notation }
+            ?: return null
+        return applyMove(board, move)
+    }
+
     private fun search(
         board: Array<CharArray>,
         redToMove: Boolean,
@@ -128,7 +143,7 @@ object CheckersEngine {
         for (row in 0 until size) for (col in 0 until size) {
             val piece = board[row][col]
             if (!belongsTo(piece, redToMove)) continue
-            collectCaptures(board, row, col, piece, row * size + col, emptyList(), emptySet(), variant, captures)
+            collectCaptures(board, row, col, piece, row * size + col, emptyList(), emptySet(), false, variant, captures)
         }
         if (captures.isNotEmpty()) {
             return if (variant == "international") {
@@ -165,6 +180,7 @@ object CheckersEngine {
         start: Int,
         path: List<Int>,
         captured: Set<Int>,
+        promotedAlready: Boolean,
         variant: String,
         output: MutableList<Move>
     ) {
@@ -211,9 +227,9 @@ object CheckersEngine {
                     val nextCaptured = captured + capturedIndex
                     val nextPath = path + landing
                     val continuations = ArrayList<Move>()
-                    collectCaptures(nextBoard, landingRow, landingCol, piece, start, nextPath, nextCaptured, variant, continuations)
+                    collectCaptures(nextBoard, landingRow, landingCol, piece, start, nextPath, nextCaptured, promotedAlready, variant, continuations)
                     if (continuations.isEmpty()) {
-                        output += Move(listOf(start) + nextPath, nextCaptured)
+                        output += Move(listOf(start) + nextPath, nextCaptured, promotedAlready)
                     } else {
                         output += continuations
                     }
@@ -242,10 +258,10 @@ object CheckersEngine {
                 val mustStopAtPromotion = promotes && variant != "international"
                 val continuations = ArrayList<Move>()
                 if (!mustStopAtPromotion) {
-                    collectCaptures(nextBoard, landingRow, landingCol, movedPiece, start, nextPath, nextCaptured, variant, continuations)
+                    collectCaptures(nextBoard, landingRow, landingCol, movedPiece, start, nextPath, nextCaptured, promotedAlready || promotes, variant, continuations)
                 }
                 if (continuations.isEmpty()) {
-                    output += Move(listOf(start) + nextPath, nextCaptured)
+                    output += Move(listOf(start) + nextPath, nextCaptured, promotedAlready || promotes)
                 } else {
                     output += continuations
                 }
@@ -254,7 +270,7 @@ object CheckersEngine {
         }
 
         if (!extended && captured.isNotEmpty() && path.isNotEmpty()) {
-            output += Move(listOf(start) + path, captured)
+            output += Move(listOf(start) + path, captured, promotedAlready)
         }
     }
 
@@ -270,7 +286,7 @@ object CheckersEngine {
         val final = move.path.last()
         val finalRow = final / size
         val finalCol = final % size
-        if (isPromotion(piece, finalRow, size)) piece = promote(piece)
+        if (move.promoted || isPromotion(piece, finalRow, size)) piece = promote(piece)
         result[finalRow][finalCol] = piece
         return result
     }
