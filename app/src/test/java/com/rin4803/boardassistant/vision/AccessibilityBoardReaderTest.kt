@@ -263,4 +263,38 @@ class AccessibilityBoardReaderTest {
         assertNull(AccessibilityBoardReader.parseNodes("checkers.app", nodes, "checkers"))
     }
 
+
+    @Test
+    fun detectsFlippedCheckersBoardWhenA1IsNotAnExposedPlayableSquare() {
+        val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                // The opposite playable parity deliberately excludes a1.
+                if (((row + col) and 1) != 0) continue
+                val square = ('a'.code + col).toChar().toString() + (8 - row)
+                val displayCol = 7 - col
+                val displayRow = 7 - row
+                val bounds = AccessibilityBoardReader.Bounds(
+                    displayCol * 100,
+                    displayRow * 100,
+                    (displayCol + 1) * 100,
+                    (displayRow + 1) * 100
+                )
+                nodes += AccessibilityBoardReader.NodeData(
+                    label = "Square $square empty",
+                    viewId = "board_square_$square",
+                    square = square,
+                    squareBounds = bounds,
+                    nodeBounds = bounds
+                )
+            }
+        }
+
+        val reading = AccessibilityBoardReader.parseNodes("checkers.app", nodes, "checkers")
+        assertNotNull(reading)
+        assertTrue(reading!!.complete)
+        assertTrue(reading.flipped == true)
+        assertEquals(AccessibilityBoardReader.Bounds(0, 0, 800, 800), reading.boardBounds)
+    }
+
 }

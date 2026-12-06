@@ -360,11 +360,39 @@ object AccessibilityBoardReader {
         if (board.width < 120 || board.height < 120 || ratio !in 0.72f..1.38f) {
             return findBoardContainer(nodes) to null
         }
-        val a1 = observations?.get("a1")?.bounds ?: nodes.firstOrNull { it.square == "a1" }?.squareBounds
-        val flipped = a1?.let {
-            val centerX = (board.left + board.right) / 2f
-            val centerY = (board.top + board.bottom) / 2f
-            (it.left + it.right) / 2f > centerX && (it.top + it.bottom) / 2f < centerY
+        val observedSquares = observations?.keys ?: nodes.mapNotNull { it.square }.toSet()
+        val coordinates = observedSquares.mapNotNull(::parseCoordinate)
+        val gridSize = if (coordinates.any { it.first >= 8 || it.second >= 8 }) 10 else 8
+        val lastFile = ('a'.code + gridSize - 1).toChar()
+        val cornerSpecs = listOf(
+            Triple("a1", 0, 1),
+            Triple("${lastFile}1", gridSize - 1, 1),
+            Triple("a${gridSize}", 0, gridSize),
+            Triple("${lastFile}${gridSize}", gridSize - 1, gridSize)
+        )
+        val centerX = (board.left + board.right) / 2f
+        val centerY = (board.top + board.bottom) / 2f
+        val orientationVotes = cornerSpecs.mapNotNull { (square, file, rank) ->
+            val corner = observations?.get(square)?.bounds
+                ?: nodes.firstOrNull { it.square == square }?.squareBounds
+            corner?.let {
+                val actualRight = (it.left + it.right) / 2f > centerX
+                val actualBottom = (it.top + it.bottom) / 2f > centerY
+                val normalRight = file == gridSize - 1
+                val normalBottom = rank == 1
+                when {
+                    actualRight == !normalRight && actualBottom == !normalBottom -> true
+                    actualRight == normalRight && actualBottom == normalBottom -> false
+                    else -> null
+                }
+            }
+        }
+        val flippedCount = orientationVotes.count { it }
+        val normalCount = orientationVotes.count { !it }
+        val flipped = when {
+            flippedCount > normalCount -> true
+            normalCount > flippedCount -> false
+            else -> null
         }
         return board to flipped
     }
