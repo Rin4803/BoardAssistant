@@ -25,6 +25,9 @@ class ForegroundAppService : AccessibilityService() {
     @Volatile private var latestAccessibilityReading: AccessibilityBoardReader.Reading? = null
     @Volatile private var latestAccessibilityPackage: String? = null
     @Volatile private var latestAccessibilityReadAt = 0L
+    private var screenshotAccessibilityReading: AccessibilityBoardReader.Reading? = null
+    private var screenshotAccessibilityReadAt = 0L
+    private var screenshotRequestedPackage: String? = null
     private var lastNodeReadAt = 0L
     private var screenshotPending = false
     private var scanEnabled = true
@@ -81,6 +84,9 @@ class ForegroundAppService : AccessibilityService() {
             latestAccessibilityReading = null
             latestAccessibilityPackage = null
             latestAccessibilityReadAt = 0L
+            screenshotAccessibilityReading = null
+            screenshotAccessibilityReadAt = 0L
+            screenshotRequestedPackage = null
         }
         handler.removeCallbacks(screenshotLoop)
         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -130,7 +136,9 @@ class ForegroundAppService : AccessibilityService() {
                     latestAccessibilityReading = reading
                     latestAccessibilityPackage = pkg
                     latestAccessibilityReadAt = now
-                } else if (latestAccessibilityPackage != pkg || now - latestAccessibilityReadAt > 1600L) {
+                } else {
+                    // A partial or transitioning accessibility tree must never reuse the
+                    // previous position; doing so could display an arrow for a stale move.
                     latestAccessibilityReading = null
                     latestAccessibilityPackage = null
                     latestAccessibilityReadAt = 0L
@@ -158,6 +166,10 @@ class ForegroundAppService : AccessibilityService() {
     private fun requestScreenshot() {
         if (!scanEnabled || screenshotPending || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         screenshotPending = true
+        val requestTime = android.os.SystemClock.elapsedRealtime()
+        screenshotAccessibilityReading = latestAccessibilityReading
+        screenshotAccessibilityReadAt = latestAccessibilityReadAt
+        screenshotRequestedPackage = foregroundPackage
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -167,20 +179,29 @@ class ForegroundAppService : AccessibilityService() {
                     val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                     wrapped?.recycle()
                     hardware.close()
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    val reading = latestAccessibilityReading?.takeIf {
-                        latestAccessibilityPackage == foregroundPackage &&
-                            now - latestAccessibilityReadAt <= 1600L
+                    val reading = screenshotAccessibilityReading?.takeIf {
+                        screenshotRequestedPackage == foregroundPackage &&
+                            screenshotRequestedPackage == it.sourcePackage &&
+                            requestTime - screenshotAccessibilityReadAt in 0..1600L
                     }
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
                     if (scanEnabled && bitmap != null) processor?.process(bitmap, reading) else bitmap?.recycle()
                 }
 
                 override fun onFailure(errorCode: Int) {
                     screenshotPending = false
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
                 }
             })
         } catch (_: Exception) {
             screenshotPending = false
+            screenshotAccessibilityReading = null
+            screenshotAccessibilityReadAt = 0L
+            screenshotRequestedPackage = null
         }
     }
 
@@ -220,6 +241,7 @@ class ForegroundAppService : AccessibilityService() {
         screenshotExecutor.shutdownNow()
         latestAccessibilityReading = null
         latestAccessibilityPackage = null
+        screenshotAccessibilityReading = null
         processor?.close()
         super.onDestroy()
     }
