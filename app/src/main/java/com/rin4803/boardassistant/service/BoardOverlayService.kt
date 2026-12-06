@@ -236,19 +236,21 @@ class BoardOverlayService : Service() {
         private fun drawCheckersPieces(canvas: Canvas) {
             val rows = pieces.split("/")
             if (rows.size != boardSize || rows.any { it.length != boardSize }) return
-            val cell = minOf(boardRect.width(), boardRect.height()) / boardSize.toFloat()
-            val radius = cell * 0.32f
-            paint.setShadowLayer(3.dp(), 1.dp(), 2.dp(), Color.BLACK)
+            val cellWidth = boardRect.width() / boardSize.toFloat()
+            val cellHeight = boardRect.height() / boardSize.toFloat()
+            val pieceSize = minOf(cellWidth, cellHeight)
+            val radius = pieceSize * 0.32f
 
             for (row in 0 until boardSize) for (col in 0 until boardSize) {
                 val piece = rows[row][col]
                 if (piece !in "wWbB") continue
                 val displayCol = if (boardFlipped) boardSize - 1 - col else col
                 val displayRow = if (boardFlipped) boardSize - 1 - row else row
-                val cx = boardRect.left + cell * (displayCol + 0.5f)
-                val cy = boardRect.top + cell * (displayRow + 0.5f)
+                val cx = boardRect.left + cellWidth * (displayCol + 0.5f)
+                val cy = boardRect.top + cellHeight * (displayRow + 0.5f)
 
                 paint.style = Paint.Style.FILL
+                paint.setShadowLayer(3.dp(), 1.dp(), 2.dp(), Color.BLACK)
                 paint.color = if (piece.isUpperCase()) 0xFFE85B61.toInt() else 0xFF20232D.toInt()
                 canvas.drawCircle(cx, cy, radius, paint)
 
@@ -261,7 +263,7 @@ class BoardOverlayService : Service() {
                 if (piece.isUpperCase()) {
                     paint.style = Paint.Style.FILL
                     paint.textAlign = Paint.Align.CENTER
-                    paint.textSize = cell * 0.42f
+                    paint.textSize = pieceSize * 0.42f
                     paint.typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
                     paint.color = 0xFFFFE39A.toInt()
                     val crown = "♛"
