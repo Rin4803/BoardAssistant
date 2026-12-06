@@ -8,6 +8,7 @@ import com.rin4803.boardassistant.engine.ChessPosition
 import com.rin4803.boardassistant.engine.EngineManager
 import com.rin4803.boardassistant.engine.GameRules
 import com.rin4803.boardassistant.vision.AutoBoardDetector
+import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
 import java.util.concurrent.Executors
@@ -26,6 +27,7 @@ class BoardFrameProcessor(private val context: Context) {
     private var playerIsWhite = true
     private var lastFen: String? = null
     private var lastRuleToken: String? = null
+    private var lastAccessibleFen: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
     @Volatile private var analysisSequence = 0L
@@ -197,6 +199,89 @@ class BoardFrameProcessor(private val context: Context) {
             )
         } finally {
             frame.recycle()
+        }
+    }
+
+    /** Accepts a complete 64-square position obtained from the active game's accessibility tree. */
+    fun processAccessibleBoard(result: AccessibilityBoardReader.Result) {
+        val preferences = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
+        val gameMode = GameRules.mode(preferences)
+        val ruleId = GameRules.variantId(preferences, gameMode)
+        val rule = GameRules.selectedOption(preferences, gameMode)
+        if (!GameRules.supportsCurrentAnalysis(preferences) || rule.boardSize != 8) return
+
+        val playerSide = when (preferences.getString("player_side", "auto")) {
+            "white" -> true
+            "black" -> false
+            else -> resolvePlayerSide(result.board, preferences)
+        }
+        val whiteTurn = result.whiteToMove ?: resolveSideToMove(preferences, playerSide)
+        val position = ChessPosition(result.board.map { it.copyOf() }.toTypedArray(), whiteTurn)
+        if (!position.isStructurallyValid()) {
+            analysisSequence++
+            context.sendBroadcast(
+                Intent(ACTION_BOARD).setPackage(context.packageName)
+                    .putExtra("size", 8)
+                    .putExtra("left", result.bounds.left).putExtra("top", result.bounds.top)
+                    .putExtra("right", result.bounds.right).putExtra("bottom", result.bounds.bottom)
+                    .putExtra("piecesComplete", false)
+                    .putExtra("unknownSquares", 0)
+                    .putExtra("analysisStatus", "Accessibility พบช่องครบ แต่ตำแหน่งหมากไม่ผ่านการตรวจสอบ")
+            )
+            return
+        }
+
+        val fen = position.fen()
+        val rows = position.board.joinToString("/") { String(it) }
+        context.sendBroadcast(
+            Intent(ACTION_BOARD).setPackage(context.packageName)
+                .putExtra("size", 8)
+                .putExtra("detectionConfidence", result.confidence)
+                .putExtra("stableFrames", 3)
+                .putExtra("left", result.bounds.left).putExtra("top", result.bounds.top)
+                .putExtra("right", result.bounds.right).putExtra("bottom", result.bounds.bottom)
+                .putExtra("pieces", rows)
+                .putExtra("fen", fen)
+                .putExtra("sideToMove", if (whiteTurn) "white" else "black")
+                .putExtra("playerSide", if (playerSide) "white" else "black")
+                .putExtra("piecesConfidence", result.confidence)
+                .putExtra("piecesComplete", true)
+                .putExtra("unknownSquares", 0)
+                .putExtra("gameMode", gameMode)
+                .putExtra("ruleId", ruleId)
+                .putExtra("ruleLabel", rule.title)
+                .putExtra("boardFlipped", result.flipped)
+                .putExtra("analysisStatus", "อ่านครบ 64 ช่องจาก Accessibility • ตรวจสอบตำแหน่งแล้ว")
+        )
+
+        if (fen == lastAccessibleFen) return
+        lastAccessibleFen = fen
+        val onlyOurSide = preferences.getBoolean("our_side_only", true)
+        if (onlyOurSide && whiteTurn != playerSide) return
+
+        val requestSequence = ++analysisSequence
+        val boardRect = RectF(result.bounds)
+        executor.execute {
+            val lines = runCatching {
+                (engine ?: EngineManager(context).also { engine = it }).analyse(position)
+            }.getOrDefault(emptyList())
+            val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
+            val stillSameRule = GameRules.mode(currentPrefs) == gameMode &&
+                GameRules.variantId(currentPrefs, gameMode) == ruleId
+            if (!closed && requestSequence == analysisSequence && stillSameRule) {
+                context.sendBroadcast(
+                    Intent(ACTION_ANALYSIS).setPackage(context.packageName)
+                        .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
+                        .putStringArrayListExtra("scores", ArrayList(lines.map { (it.scoreCp ?: 0).toString() }))
+                        .putExtra("fen", fen)
+                        .putExtra("gameMode", gameMode)
+                        .putExtra("ruleId", ruleId)
+                        .putExtra("ruleLabel", rule.title)
+                        .putExtra("left", boardRect.left).putExtra("top", boardRect.top)
+                        .putExtra("right", boardRect.right).putExtra("bottom", boardRect.bottom)
+                        .putExtra("boardFlipped", result.flipped)
+                )
+            }
         }
     }
 

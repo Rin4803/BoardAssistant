@@ -44,7 +44,8 @@ class BoardOverlayService : Service() {
                         intent.getStringExtra("pieces").orEmpty(),
                         intent.getStringExtra("gameMode").orEmpty(),
                         intent.getStringExtra("ruleLabel").orEmpty(),
-                        intent.getStringExtra("analysisStatus").orEmpty()
+                        intent.getStringExtra("analysisStatus").orEmpty(),
+                        intent.getBooleanExtra("boardFlipped", false)
                     )
                 }
                 BoardFrameProcessor.ACTION_ANALYSIS, ScreenCaptureService.ACTION_ANALYSIS -> {
@@ -53,7 +54,8 @@ class BoardOverlayService : Service() {
                         intent.getFloatExtra("top", -1f),
                         intent.getFloatExtra("right", -1f),
                         intent.getFloatExtra("bottom", -1f),
-                        intent.getStringArrayListExtra("moves") ?: arrayListOf()
+                        intent.getStringArrayListExtra("moves") ?: arrayListOf(),
+                        intent.getBooleanExtra("boardFlipped", false)
                     )
                 }
                 FloatingMenuService.ACTION_OVERLAY_OPTIONS -> view.invalidate()
@@ -112,6 +114,7 @@ class BoardOverlayService : Service() {
         private var gameMode = "chess"
         private var pieces = ""
         private var piecesComplete = false
+        private var boardFlipped = false
         private var moves: List<String> = emptyList()
 
         fun update(
@@ -128,7 +131,8 @@ class BoardOverlayService : Service() {
             pieceRows: String,
             selectedGameMode: String,
             selectedRule: String,
-            status: String
+            status: String,
+            flipped: Boolean
         ) {
             boardRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
@@ -139,6 +143,7 @@ class BoardOverlayService : Service() {
             gameMode = selectedGameMode
             pieces = pieceRows
             piecesComplete = complete
+            boardFlipped = flipped
             if (boardRect.isEmpty) {
                 moves = emptyList()
                 analysisRect = RectF()
@@ -158,12 +163,13 @@ class BoardOverlayService : Service() {
             invalidate()
         }
 
-        fun setAnalysis(left: Float, top: Float, right: Float, bottom: Float, newMoves: ArrayList<String>) {
+        fun setAnalysis(left: Float, top: Float, right: Float, bottom: Float, newMoves: ArrayList<String>, flipped: Boolean) {
             analysisRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
             } else {
                 RectF()
             }
+            boardFlipped = flipped
             moves = newMoves.filter { it.length >= 4 && it[0] in 'a'..'j' && it[1] in '1'..'9' }
             invalidate()
         }
@@ -217,8 +223,10 @@ class BoardOverlayService : Service() {
                     'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
                     else -> continue
                 }
-                val x = boardRect.left + boardRect.width() * (col + 0.5f) / 8f
-                val y = boardRect.top + boardRect.height() * (row + 0.5f) / 8f - (paint.ascent() + paint.descent()) / 2f
+                val displayCol = if (boardFlipped) 7 - col else col
+                val displayRow = if (boardFlipped) 7 - row else row
+                val x = boardRect.left + boardRect.width() * (displayCol + 0.5f) / 8f
+                val y = boardRect.top + boardRect.height() * (displayRow + 0.5f) / 8f - (paint.ascent() + paint.descent()) / 2f
                 paint.color = if (piece.isUpperCase()) 0xFFF8F6EE.toInt() else 0xFF171522.toInt()
                 canvas.drawText(glyph, x, y, paint)
             }
@@ -290,9 +298,10 @@ class BoardOverlayService : Service() {
             if (file !in 0 until boardSize || rank !in 1..boardSize) {
                 return Pair(board.centerX(), board.centerY())
             }
-            val row = boardSize - rank
+            val displayFile = if (boardFlipped) boardSize - 1 - file else file
+            val row = if (boardFlipped) rank - 1 else boardSize - rank
             return Pair(
-                board.left + board.width() * (file + .5f) / boardSize.toFloat(),
+                board.left + board.width() * (displayFile + .5f) / boardSize.toFloat(),
                 board.top + board.height() * (row + .5f) / boardSize.toFloat()
             )
         }

@@ -14,6 +14,7 @@ import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import com.rin4803.boardassistant.capture.BoardFrameProcessor
+import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import java.util.concurrent.Executors
 
 class ForegroundAppService : AccessibilityService() {
@@ -21,6 +22,7 @@ class ForegroundAppService : AccessibilityService() {
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private var processor: BoardFrameProcessor? = null
     private var foregroundPackage: String? = null
+    private var accessibilityBoardActive = false
     private var screenshotPending = false
     private var scanEnabled = true
     private var scanReceiverRegistered = false
@@ -39,6 +41,7 @@ class ForegroundAppService : AccessibilityService() {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 foregroundPackage != null &&
                 foregroundPackage != packageName &&
+                !accessibilityBoardActive &&
                 !screenshotPending
             ) {
                 requestScreenshot()
@@ -93,7 +96,10 @@ class ForegroundAppService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName) return
-        foregroundPackage = pkg
+        if (foregroundPackage != pkg) {
+            foregroundPackage = pkg
+            accessibilityBoardActive = false
+        }
 
         val app = try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -103,6 +109,12 @@ class ForegroundAppService : AccessibilityService() {
         val root = rootInActiveWindow
         val summary = StringBuilder()
         collectText(root, summary, 0)
+        val accessibleBoard = AccessibilityBoardReader.read(root)
+        if (accessibleBoard != null) {
+            accessibilityBoardActive = true
+            processor?.processAccessibleBoard(accessibleBoard)
+        }
+        root?.recycle()
         sendBroadcast(
             Intent(ACTION_FOREGROUND_APP).setPackage(packageName)
                 .putExtra("package", pkg)
