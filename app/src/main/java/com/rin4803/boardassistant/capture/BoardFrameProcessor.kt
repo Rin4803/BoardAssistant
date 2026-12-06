@@ -251,13 +251,16 @@ class BoardFrameProcessor(private val context: Context) {
 
             val piecesComplete = accessibilityCheckers != null ||
                 (pieceResult?.complete == true && positionValid)
-            val checkersRedToMove = accessibilityCheckers?.let { reading ->
-                val playerRed = when (preferences.getString("player_side", "auto")) {
+            val checkersPlayerRed = accessibilityCheckers?.let { reading ->
+                when (preferences.getString("player_side", "auto")) {
                     "white" -> true
                     "black" -> false
                     else -> reading.flipped?.not() ?: true
                 }
-                reading.whiteToMove ?: resolveSideToMove(preferences, playerRed)
+            }
+            if (checkersPlayerRed != null) playerIsWhite = checkersPlayerRed
+            val checkersRedToMove = accessibilityCheckers?.let { reading ->
+                reading.whiteToMove ?: resolveSideToMove(preferences, checkersPlayerRed ?: true)
             }
             val checkersPositionKey = if (accessibilityCheckers != null) {
                 "checkers:$ruleId:$checkersRedToMove:${pieces.orEmpty()}"
@@ -266,11 +269,7 @@ class BoardFrameProcessor(private val context: Context) {
                 checkersPositionKey.isNotBlank() && checkersPositionKey != lastCheckersKey
             ) {
                 lastCheckersKey = checkersPositionKey
-                val playerRed = when (preferences.getString("player_side", "auto")) {
-                    "white" -> true
-                    "black" -> false
-                    else -> accessibilityCheckers.flipped?.not() ?: true
-                }
+                val playerRed = checkersPlayerRed ?: true
                 val onlyOurSide = preferences.getBoolean("our_side_only", true)
                 val requestSequence = ++analysisSequence
                 if (!onlyOurSide || checkersRedToMove == playerRed) {
