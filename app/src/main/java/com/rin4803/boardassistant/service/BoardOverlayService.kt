@@ -45,7 +45,8 @@ class BoardOverlayService : Service() {
                         intent.getStringExtra("gameMode").orEmpty(),
                         intent.getStringExtra("ruleLabel").orEmpty(),
                         intent.getStringExtra("analysisStatus").orEmpty(),
-                        intent.getBooleanExtra("boardFlipped", false)
+                        intent.getBooleanExtra("boardFlipped", false),
+                        intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 BoardFrameProcessor.ACTION_ANALYSIS, ScreenCaptureService.ACTION_ANALYSIS -> {
@@ -54,7 +55,8 @@ class BoardOverlayService : Service() {
                         intent.getFloatExtra("top", -1f),
                         intent.getFloatExtra("right", -1f),
                         intent.getFloatExtra("bottom", -1f),
-                        intent.getStringArrayListExtra("moves") ?: arrayListOf()
+                        intent.getStringArrayListExtra("moves") ?: arrayListOf(),
+                        intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 FloatingMenuService.ACTION_OVERLAY_OPTIONS -> view.invalidate()
@@ -114,6 +116,8 @@ class BoardOverlayService : Service() {
         private var pieces = ""
         private var piecesComplete = false
         private var boardFlipped = false
+        private var positionFen: String = ""
+        private var analysisFen: String = ""
         private var moves: List<String> = emptyList()
 
         fun update(
@@ -131,8 +135,15 @@ class BoardOverlayService : Service() {
             selectedGameMode: String,
             selectedRule: String,
             status: String,
-            flipped: Boolean
+            flipped: Boolean,
+            newFen: String
         ) {
+            if (newFen != positionFen) {
+                moves = emptyList()
+                analysisRect = RectF()
+                analysisFen = ""
+            }
+            positionFen = newFen
             boardRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
             } else {
@@ -162,7 +173,22 @@ class BoardOverlayService : Service() {
             invalidate()
         }
 
-        fun setAnalysis(left: Float, top: Float, right: Float, bottom: Float, newMoves: ArrayList<String>) {
+        fun setAnalysis(
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+            newMoves: ArrayList<String>,
+            analysedFen: String
+        ) {
+            if (analysedFen.isBlank() || analysedFen != positionFen) {
+                moves = emptyList()
+                analysisRect = RectF()
+                analysisFen = ""
+                invalidate()
+                return
+            }
+            analysisFen = analysedFen
             analysisRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
             } else {
