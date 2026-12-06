@@ -270,6 +270,8 @@ class BoardOverlayService : Service() {
             for (row in 0 until boardSize) for (col in 0 until boardSize) {
                 val piece = rows[row][col]
                 if (piece !in "wWbB") continue
+                val isRed = piece == 'w' || piece == 'W'
+                val isKing = piece == 'W' || piece == 'B'
                 val displayCol = if (boardFlipped) boardSize - 1 - col else col
                 val displayRow = if (boardFlipped) boardSize - 1 - row else row
                 val cx = boardRect.left + cellWidth * (displayCol + 0.5f)
@@ -277,16 +279,16 @@ class BoardOverlayService : Service() {
 
                 paint.style = Paint.Style.FILL
                 paint.setShadowLayer(3.dp(), 1.dp(), 2.dp(), Color.BLACK)
-                paint.color = if (piece.isUpperCase()) 0xFFE85B61.toInt() else 0xFF20232D.toInt()
+                paint.color = if (isRed) 0xFFE85B61.toInt() else 0xFF20232D.toInt()
                 canvas.drawCircle(cx, cy, radius, paint)
 
                 paint.clearShadowLayer()
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2.dp()
-                paint.color = if (piece.isUpperCase()) 0xFFFFC2C4.toInt() else 0xFFB7C0D2.toInt()
+                paint.color = if (isRed) 0xFFFFC2C4.toInt() else 0xFFB7C0D2.toInt()
                 canvas.drawCircle(cx, cy, radius, paint)
 
-                if (piece.isUpperCase()) {
+                if (isKing) {
                     paint.style = Paint.Style.FILL
                     paint.textAlign = Paint.Align.CENTER
                     paint.textSize = pieceSize * 0.42f
