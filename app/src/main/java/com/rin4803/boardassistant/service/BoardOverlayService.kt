@@ -209,7 +209,7 @@ class BoardOverlayService : Service() {
 
             val arrowsEnabled = context.getSharedPreferences("floating_menu", MODE_PRIVATE)
                 .getBoolean("arrows_on", true)
-            val arrowBoard = if (!analysisRect.isEmpty) analysisRect else boardRect
+            val arrowBoard = boardRect
             if (arrowsEnabled && gameMode != "checkers" && !arrowBoard.isEmpty) {
                 drawArrows(canvas, arrowBoard)
             }
