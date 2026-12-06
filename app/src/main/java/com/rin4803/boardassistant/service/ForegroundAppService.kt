@@ -114,6 +114,7 @@ class ForegroundAppService : AccessibilityService() {
             latestAccessibilityReading = null
             latestAccessibilityPackage = null
             latestAccessibilityReadAt = 0L
+            lastNodeReadAt = 0L
         }
         foregroundPackage = pkg
 
@@ -129,7 +130,7 @@ class ForegroundAppService : AccessibilityService() {
         try {
             // Accessibility events can arrive many times per frame. Limit tree walks while
             // still refreshing quickly enough to catch a move before the next screenshot.
-            if (scanEnabled && root != null && (now - lastNodeReadAt >= 250L || latestAccessibilityReading == null)) {
+            if (scanEnabled && root != null && now - lastNodeReadAt >= 250L) {
                 lastNodeReadAt = now
                 val reading = AccessibilityBoardReader.read(root, pkg)
                 if (reading != null && reading.complete) {

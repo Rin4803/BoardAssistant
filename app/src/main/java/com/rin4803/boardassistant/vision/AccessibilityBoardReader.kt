@@ -209,8 +209,8 @@ object AccessibilityBoardReader {
         val boundsAndFlip = collectSquareBounds(nodes, observations)
         val textForTurn = nodes.joinToString(" ") { it.label }.lowercase(Locale.ROOT)
         val turn = when {
-            Regex("\\bwhite(?:'s)?\\s+(?:turn|to move|to play)\\b").containsMatchIn(textForTurn) -> true
-            Regex("\\bblack(?:'s)?\\s+(?:turn|to move|to play)\\b").containsMatchIn(textForTurn) -> false
+            Regex("\\bwhite(?:'s)?\\s+(?:turn|move|to move|to play)\\b").containsMatchIn(textForTurn) -> true
+            Regex("\\bblack(?:'s)?\\s+(?:turn|move|to move|to play)\\b").containsMatchIn(textForTurn) -> false
             else -> null
         }
 

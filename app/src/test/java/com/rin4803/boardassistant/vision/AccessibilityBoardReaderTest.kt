@@ -94,4 +94,57 @@ class AccessibilityBoardReaderTest {
             else -> null
         }
     }
+
+    @Test
+    fun readsCompleteTenByTenDraughtsBoardWithoutInventingSquares() {
+        val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
+        for (row in 0 until 10) {
+            for (col in 0 until 10) {
+                val square = ('a'.code + col).toChar().toString() + (10 - row)
+                val label = when (square) {
+                    "a10" -> "Square $square red man"
+                    "j1" -> "Square $square black crowned piece"
+                    else -> "Square $square empty"
+                }
+                nodes += AccessibilityBoardReader.NodeData(
+                    label = label,
+                    viewId = "board_square_$square",
+                    square = square,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            }
+        }
+
+        val reading = AccessibilityBoardReader.parseNodes("draughts.app", nodes)
+        assertNotNull(reading)
+        assertTrue(reading!!.complete)
+        assertEquals(10, reading.gridSize)
+        assertEquals(100, reading.squaresRead)
+        assertEquals('w', reading.board[0][0])
+        assertEquals('B', reading.board[9][9])
+    }
+
+    @Test
+    fun rejectsConflictingLabelsForTheSameSquare() {
+        val nodes = listOf(
+            AccessibilityBoardReader.NodeData(
+                label = "Square e4 white pawn",
+                viewId = "board_square_e4",
+                square = "e4",
+                squareBounds = null,
+                nodeBounds = null
+            ),
+            AccessibilityBoardReader.NodeData(
+                label = "Square e4 empty",
+                viewId = "board_square_e4_duplicate",
+                square = "e4",
+                squareBounds = null,
+                nodeBounds = null
+            )
+        )
+
+        assertNull(AccessibilityBoardReader.parseNodes("chess.app", nodes))
+    }
+
 }

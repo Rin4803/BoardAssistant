@@ -38,7 +38,7 @@ class BoardFrameProcessor(private val context: Context) {
             val gameMode = GameRules.mode(preferences)
             val ruleId = GameRules.variantId(preferences, gameMode)
             val rule = GameRules.selectedOption(preferences, gameMode)
-            val ruleToken = "$gameMode/$ruleId/${preferences.getString("player_side", "auto")}/${preferences.getString("side_to_move", "auto")}"
+            val ruleToken = analysisToken(preferences, gameMode, ruleId)
 
             // Re-detect immediately after the user changes game type or board dimensions.
             if (lastRuleToken != ruleToken) {
@@ -148,7 +148,11 @@ class BoardFrameProcessor(private val context: Context) {
             var positionValid = false
             if (pieceResult?.complete == true && pieces != null) {
                 if (previousPieces == null) {
-                    playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
+                    playerIsWhite = resolvePlayerSide(
+                        pieceResult.board,
+                        preferences,
+                        accessibilityChess?.takeIf { it.boardBounds != null }?.flipped
+                    )
                     whiteToMove = resolveSideToMove(
                         preferences,
                         accessibilityChess?.whiteToMove ?: playerIsWhite
@@ -180,15 +184,23 @@ class BoardFrameProcessor(private val context: Context) {
                         lastFen = fen
                         val requestSequence = ++analysisSequence
                         if (!onlyOurSide || ourTurn) {
-                            val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                            val copy = ChessPosition(
+                                pieceResult.board.map { it.copyOf() }.toTypedArray(),
+                                whiteToMove,
+                                position.castling,
+                                position.enPassant,
+                                position.halfmove,
+                                position.fullmove
+                            )
                             val boardRect = RectF(rect!!.left, rect.top, rect.right, rect.bottom)
                             executor.execute {
                                 val lines = runCatching {
                                     (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
                                 }.getOrDefault(emptyList())
                                 val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
-                                val stillSameRule = GameRules.mode(currentPrefs) == gameMode &&
-                                    GameRules.variantId(currentPrefs, gameMode) == ruleId
+                                val currentGameMode = GameRules.mode(currentPrefs)
+                                val currentRuleId = GameRules.variantId(currentPrefs, currentGameMode)
+                                val stillSameRule = analysisToken(currentPrefs, currentGameMode, currentRuleId) == ruleToken
                                 if (!closed && requestSequence == analysisSequence && stillSameRule) {
                                     context.sendBroadcast(
                                         Intent(ACTION_ANALYSIS).setPackage(context.packageName)
@@ -261,6 +273,20 @@ class BoardFrameProcessor(private val context: Context) {
         }
     }
 
+    private fun analysisToken(
+        preferences: android.content.SharedPreferences,
+        gameMode: String,
+        ruleId: String
+    ): String = listOf(
+        gameMode,
+        ruleId,
+        preferences.getString("player_side", "auto"),
+        preferences.getString("side_to_move", "auto"),
+        preferences.getInt("depth", 6),
+        preferences.getBoolean("top3", false),
+        preferences.getBoolean("our_side_only", true)
+    ).joinToString("/")
+
     private fun resolveSideToMove(
         preferences: android.content.SharedPreferences,
         defaultSide: Boolean
@@ -272,11 +298,15 @@ class BoardFrameProcessor(private val context: Context) {
 
     private fun resolvePlayerSide(
         board: Array<CharArray>,
-        preferences: android.content.SharedPreferences
+        preferences: android.content.SharedPreferences,
+        boardFlipped: Boolean? = null
     ): Boolean {
         val pref = preferences.getString("player_side", "auto")
         if (pref == "white") return true
         if (pref == "black") return false
+        // When semantic square bounds are available, board orientation is a better
+        // auto-side hint than assuming that the player is always White.
+        if (boardFlipped != null) return !boardFlipped
         var white = 0
         var black = 0
         for (row in 6..7) {
