@@ -152,8 +152,6 @@ class BoardFrameProcessor(private val context: Context) {
             val chessPieces = pieceResult?.board?.joinToString("/") { String(it) }
             val pieces = (accessibilityCheckers?.board ?: pieceResult?.board)
                 ?.joinToString("/") { String(it) }
-            val piecesComplete = accessibilityCheckers != null ||
-                (pieceResult?.complete == true && positionValid)
             val piecesConfidence = accessibilityCheckers?.confidence
                 ?: pieceResult?.confidence ?: 0f
             val unknownSquares = if (accessibilityCheckers != null) 0
@@ -243,6 +241,9 @@ class BoardFrameProcessor(private val context: Context) {
                 analysisSequence++
                 lastFen = null
             }
+
+            val piecesComplete = accessibilityCheckers != null ||
+                (pieceResult?.complete == true && positionValid)
 
             val analysisStatus = when {
                 gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
