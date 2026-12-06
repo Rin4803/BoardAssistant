@@ -5,8 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.rin4803.boardassistant.engine.ChessPosition
+import com.rin4803.boardassistant.engine.CheckersEngine
 import com.rin4803.boardassistant.engine.EngineManager
 import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import com.rin4803.boardassistant.vision.AutoBoardDetector
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
@@ -26,18 +28,42 @@ class BoardFrameProcessor(private val context: Context) {
     private var playerIsWhite = true
     private var lastFen: String? = null
     private var lastRuleToken: String? = null
+    private var lastCheckersKey: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
     @Volatile private var analysisSequence = 0L
     @Volatile private var closed = false
 
-    fun process(frame: Bitmap) {
+    fun process(frame: Bitmap, accessibility: AccessibilityBoardReader.Reading? = null) {
         try {
             val preferences = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
-            val gameMode = GameRules.mode(preferences)
-            val ruleId = GameRules.variantId(preferences, gameMode)
-            val rule = GameRules.selectedOption(preferences, gameMode)
-            val ruleToken = "$gameMode/$ruleId/${preferences.getString("player_side", "auto")}/${preferences.getString("side_to_move", "auto")}"
+            val autoDetect = GameRules.autoDetectEnabled(preferences)
+            val requestedMode = GameRules.mode(preferences)
+            val detectedMode = accessibility?.gameModeHint?.takeIf {
+                it == GameRules.MODE_CHESS || it == GameRules.MODE_CHECKERS
+            }
+            val gameMode = if (autoDetect) detectedMode ?: requestedMode else requestedMode
+            val options = if (gameMode == GameRules.MODE_CHECKERS) {
+                GameRules.checkersVariants
+            } else {
+                GameRules.chessVariants
+            }
+            val detectedRule = if (autoDetect) {
+                accessibility?.variantHint?.takeIf { id -> options.any { it.id == id } }
+            } else null
+            val selectedRuleId = GameRules.variantId(preferences, gameMode)
+            val fallbackRuleId = if (
+                autoDetect && gameMode == GameRules.MODE_CHECKERS &&
+                accessibility?.gridSize == 8 && selectedRuleId == GameRules.CHECKERS_INTERNATIONAL
+            ) GameRules.CHECKERS_THAI else selectedRuleId
+            val ruleId = detectedRule
+                ?: if (autoDetect && gameMode == GameRules.MODE_CHECKERS && accessibility?.gridSize == 10) {
+                    GameRules.CHECKERS_INTERNATIONAL
+                } else {
+                    fallbackRuleId
+                }
+            val rule = options.firstOrNull { it.id == ruleId } ?: GameRules.selectedOption(preferences, gameMode)
+            val ruleToken = analysisToken(preferences, gameMode, ruleId)
 
             // Re-detect immediately after the user changes game type or board dimensions.
             if (lastRuleToken != ruleToken) {
@@ -49,13 +75,30 @@ class BoardFrameProcessor(private val context: Context) {
                 stableFrames = 0
                 previousPieces = null
                 lastFen = null
+                lastCheckersKey = null
                 analysisSequence++
                 whiteToMove = true
                 lastRuleToken = ruleToken
             }
 
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastDetectAt > 3000L || detectedRect == null) {
+            val accessibilityForGame = accessibility?.takeIf {
+                it.complete && it.gridSize == rule.boardSize && it.sourcePackage.isNotBlank()
+            }
+            val accessibleBounds = accessibilityForGame?.boardBounds
+            if (accessibleBounds != null && accessibleBounds.isUsable) {
+                // Accessibility bounds are already in screen pixels, the same coordinate
+                // space used by AccessibilityService.takeScreenshot().
+                detectedRect = RectF(
+                    accessibleBounds.left.toFloat(),
+                    accessibleBounds.top.toFloat(),
+                    accessibleBounds.right.toFloat(),
+                    accessibleBounds.bottom.toFloat()
+                )
+                detectedGrid = accessibilityForGame.gridSize
+                detectedConfidence = accessibilityForGame.confidence
+                lastDetectAt = now
+            } else if (now - lastDetectAt > 3000L || detectedRect == null) {
                 val detection = AutoBoardDetector.detect(frame, rule.boardSize)
                 if (detection != null) {
                     detectedRect = detection.rect
@@ -91,31 +134,85 @@ class BoardFrameProcessor(private val context: Context) {
             stableFrames = if (signature != null && signature == lastSignature) stableFrames + 1 else 1
             lastSignature = signature
 
-            // Only standard international chess currently has a compatible piece recognizer + engine.
-            val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
-                rect != null && detectedGrid == 8 && stableFrames >= 3
-            val recognizerInstance = if (canAnalyse) {
-                recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it }
-            } else {
-                null
+            // Prefer a complete semantic position from Accessibility. Fall back to the
+            // Chess.com pixel templates only when the active game does not expose one.
+            val accessibilityCheckers = accessibilityForGame?.takeIf {
+                gameMode == GameRules.MODE_CHECKERS &&
+                    it.gridSize == rule.boardSize &&
+                    it.board.size == rule.boardSize &&
+                    it.board.all { row -> row.size == rule.boardSize } &&
+                    CheckersEngine.isValidPosition(it.board, ruleId)
             }
-            val pieceResult = recognizerInstance?.recognize(
-                frame,
-                rect!!.left.toInt(), rect.top.toInt(),
-                rect.right.toInt(), rect.bottom.toInt()
-            )
-            val pieces = pieceResult?.board?.joinToString("/") { String(it) }
+            val accessibilityChess = accessibilityForGame?.takeIf {
+                GameRules.supportsCurrentAnalysis(preferences) &&
+                    it.gridSize == 8 && it.board.size == 8 && it.board.all { row -> row.size == 8 }
+            }
+            val accessibilityPosition = accessibilityChess?.let {
+                ChessPosition(
+                    it.board,
+                    it.whiteToMove ?: whiteToMove,
+                    it.castling,
+                    it.enPassant,
+                    it.halfmove,
+                    it.fullmove
+                )
+            }?.takeIf { it.isStructurallyValid() }
+
+            val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
+                rect != null && detectedGrid == 8 && (stableFrames >= 3 || accessibilityPosition != null)
+            val pieceResult = when {
+                !canAnalyse -> null
+                accessibilityPosition != null -> ChessComPieceRecognizer.Result(
+                    accessibilityPosition.board,
+                    accessibilityChess?.confidence ?: 0.96f,
+                    0,
+                    true
+                )
+                else -> (recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it })
+                    .recognize(
+                        frame,
+                        rect!!.left.toInt(), rect.top.toInt(),
+                        rect.right.toInt(), rect.bottom.toInt()
+                    )
+            }
+            val chessPieces = pieceResult?.board?.joinToString("/") { String(it) }
+            val pieces = (accessibilityCheckers?.board ?: pieceResult?.board)
+                ?.joinToString("/") { String(it) }
+            val piecesConfidence = accessibilityCheckers?.confidence
+                ?: pieceResult?.confidence ?: 0f
+            val unknownSquares = if (accessibilityCheckers != null) 0
+                else pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize
             var fen = ""
 
             var positionValid = false
-            if (pieceResult?.complete == true && pieces != null) {
+            if (pieceResult?.complete == true && chessPieces != null) {
                 if (previousPieces == null) {
-                    playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
-                    whiteToMove = resolveSideToMove(preferences, playerIsWhite)
+                    playerIsWhite = resolvePlayerSide(
+                        pieceResult.board,
+                        preferences,
+                        accessibilityChess?.takeIf { it.boardBounds != null }?.flipped
+                    )
+                    whiteToMove = resolveSideToMove(
+                        preferences,
+                        accessibilityChess?.whiteToMove ?: playerIsWhite
+                    )
+                } else if (accessibilityChess?.whiteToMove != null) {
+                    whiteToMove = accessibilityChess.whiteToMove
                 } else if (previousPieces != pieces) {
                     whiteToMove = !whiteToMove
                 }
-                val position = ChessPosition(pieceResult.board, whiteToMove)
+                val position = if (accessibilityPosition != null) {
+                    ChessPosition(
+                        pieceResult.board,
+                        whiteToMove,
+                        accessibilityPosition.castling,
+                        accessibilityPosition.enPassant,
+                        accessibilityPosition.halfmove,
+                        accessibilityPosition.fullmove
+                    )
+                } else {
+                    ChessPosition(pieceResult.board, whiteToMove)
+                }
                 positionValid = position.isStructurallyValid()
                 if (positionValid) {
                     previousPieces = pieces
@@ -126,21 +223,30 @@ class BoardFrameProcessor(private val context: Context) {
                         lastFen = fen
                         val requestSequence = ++analysisSequence
                         if (!onlyOurSide || ourTurn) {
-                            val copy = ChessPosition(pieceResult.board.map { it.copyOf() }.toTypedArray(), whiteToMove)
+                            val copy = ChessPosition(
+                                pieceResult.board.map { it.copyOf() }.toTypedArray(),
+                                whiteToMove,
+                                position.castling,
+                                position.enPassant,
+                                position.halfmove,
+                                position.fullmove
+                            )
                             val boardRect = RectF(rect!!.left, rect.top, rect.right, rect.bottom)
                             executor.execute {
                                 val lines = runCatching {
                                     (engine ?: EngineManager(context).also { engine = it }).analyse(copy)
                                 }.getOrDefault(emptyList())
                                 val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
-                                val stillSameRule = GameRules.mode(currentPrefs) == gameMode &&
-                                    GameRules.variantId(currentPrefs, gameMode) == ruleId
+                                val currentGameMode = GameRules.mode(currentPrefs)
+                                val currentRuleId = GameRules.variantId(currentPrefs, currentGameMode)
+                                val stillSameRule = analysisToken(currentPrefs, currentGameMode, currentRuleId) == ruleToken
                                 if (!closed && requestSequence == analysisSequence && stillSameRule) {
                                     context.sendBroadcast(
                                         Intent(ACTION_ANALYSIS).setPackage(context.packageName)
                                             .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
                                             .putStringArrayListExtra("scores", ArrayList(lines.map { (it.scoreCp ?: 0).toString() }))
                                             .putExtra("fen", copy.fen())
+                                            .putExtra("positionKey", copy.fen())
                                             .putExtra("gameMode", gameMode)
                                             .putExtra("ruleId", ruleId)
                                             .putExtra("ruleLabel", rule.title)
@@ -159,22 +265,101 @@ class BoardFrameProcessor(private val context: Context) {
                     lastFen = null
                 }
             } else {
-                analysisSequence++
+                if (accessibilityCheckers == null) {
+                    analysisSequence++
+                    lastCheckersKey = null
+                }
                 lastFen = null
             }
 
+            val piecesComplete = accessibilityCheckers != null ||
+                (pieceResult?.complete == true && positionValid)
+            val checkersPlayerRed = accessibilityCheckers?.let { reading ->
+                when (preferences.getString("player_side", "auto")) {
+                    "white" -> true
+                    "black" -> false
+                    else -> reading.flipped?.not() ?: true
+                }
+            }
+            if (checkersPlayerRed != null) playerIsWhite = checkersPlayerRed
+            val checkersRedToMove = accessibilityCheckers?.let { reading ->
+                reading.whiteToMove ?: resolveSideToMove(preferences, checkersPlayerRed ?: true)
+            }
+            val checkersPositionKey = if (accessibilityCheckers != null) {
+                "checkers:$ruleId:$checkersRedToMove:${pieces.orEmpty()}"
+            } else ""
+            if (accessibilityCheckers != null && rect != null &&
+                checkersPositionKey.isNotBlank() && checkersPositionKey != lastCheckersKey
+            ) {
+                lastCheckersKey = checkersPositionKey
+                val playerRed = checkersPlayerRed ?: true
+                val onlyOurSide = preferences.getBoolean("our_side_only", true)
+                val requestSequence = ++analysisSequence
+                if (!onlyOurSide || checkersRedToMove == playerRed) {
+                    val boardCopy = accessibilityCheckers.board.map { it.copyOf() }.toTypedArray()
+                    val boardRect = RectF(rect)
+                    executor.execute {
+                        val lines = runCatching {
+                            CheckersEngine.analyse(
+                                boardCopy,
+                                checkersRedToMove ?: true,
+                                ruleId,
+                                preferences.getInt("depth", 6),
+                                if (preferences.getBoolean("top3", false)) 3 else 1
+                            )
+                        }.getOrDefault(emptyList())
+                        val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
+                        val currentMode = GameRules.mode(currentPrefs)
+                        val currentRule = GameRules.variantId(currentPrefs, currentMode)
+                        val stillSameSettings = analysisToken(currentPrefs, currentMode, currentRule) == ruleToken
+                        if (!closed && requestSequence == analysisSequence && stillSameSettings) {
+                            context.sendBroadcast(
+                                Intent(ACTION_ANALYSIS).setPackage(context.packageName)
+                                    .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
+                                    .putStringArrayListExtra("scores", ArrayList(lines.map { it.score.toString() }))
+                                    .putExtra("fen", "")
+                                    .putExtra("positionKey", checkersPositionKey)
+                                    .putExtra("gameMode", gameMode)
+                                    .putExtra("ruleId", ruleId)
+                                    .putExtra("ruleLabel", rule.title)
+                                    .putExtra("left", boardRect.left)
+                                    .putExtra("top", boardRect.top)
+                                    .putExtra("right", boardRect.right)
+                                    .putExtra("bottom", boardRect.bottom)
+                                    .putExtra("boardFlipped", accessibilityCheckers.flipped == true)
+                            )
+                        }
+                    }
+                }
+            } else if (accessibilityCheckers == null || rect == null) {
+                if (accessibilityCheckers != null && rect == null) analysisSequence++
+                lastCheckersKey = null
+            }
+
             val analysisStatus = when {
+                gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
+                    if (rect == null) {
+                        "อ่านหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
+                    } else {
+                        "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • กำลังวิเคราะห์ตาเดิน"
+                    }
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
-                rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
+                accessibilityPosition != null && rect == null ->
+                    "อ่านตำแหน่งหมากจาก Accessibility ได้ครบ แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ จึงยังวาดลูกศรไม่ได้"
+                rect == null -> if (autoDetect) "กำลังค้นหากระดานและตรวจจับเกมอัตโนมัติ" else "กำลังค้นหากระดานหมากรุกสากล"
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
                 !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
                 !positionValid -> "อ่านภาพได้ แต่ตำแหน่งหมากไม่สมเหตุผล • รออ่านใหม่"
-                else -> "อ่านตัวหมากและตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                else -> if (accessibilityPosition != null) {
+                    "อ่านตัวหมากจาก Accessibility และตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                } else {
+                    "อ่านตัวหมากจากภาพและตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                }
             }
 
             context.sendBroadcast(
                 Intent(ACTION_BOARD).setPackage(context.packageName)
-                    .putExtra("size", boardResult?.size ?: 0)
+                    .putExtra("size", boardResult?.size ?: accessibilityForGame?.gridSize ?: 0)
                     .putExtra("confidence", boardResult?.confidence ?: 0f)
                     .putExtra("detectionConfidence", detectedConfidence)
                     .putExtra("stableFrames", stableFrames)
@@ -185,20 +370,52 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
                     .putExtra("pieces", pieces ?: "")
                     .putExtra("fen", fen)
-                    .putExtra("sideToMove", if (whiteToMove) "white" else "black")
+                    .putExtra("positionKey", if (accessibilityCheckers != null) checkersPositionKey else fen)
+                    .putExtra("sideToMove", if (accessibilityCheckers != null) {
+                        if (checkersRedToMove == true) "red" else "black"
+                    } else if (whiteToMove) "white" else "black")
                     .putExtra("playerSide", if (playerIsWhite) "white" else "black")
-                    .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
-                    .putExtra("piecesComplete", pieceResult?.complete == true && positionValid)
-                    .putExtra("unknownSquares", pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize)
+                    .putExtra("piecesConfidence", piecesConfidence)
+                    .putExtra("piecesComplete", piecesComplete)
+                    .putExtra("unknownSquares", unknownSquares)
                     .putExtra("gameMode", gameMode)
                     .putExtra("ruleId", ruleId)
                     .putExtra("ruleLabel", rule.title)
+                    .putExtra("readerSource", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.source
+                        accessibilityPosition != null -> accessibilityChess?.source.orEmpty()
+                        else -> "screenshot-template"
+                    })
+                    .putExtra("readerPackage", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.sourcePackage
+                        accessibilityPosition != null -> accessibilityChess?.sourcePackage.orEmpty()
+                        else -> ""
+                    })
+                    .putExtra("boardFlipped", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.flipped == true
+                        else -> accessibilityPosition != null && accessibilityChess?.flipped == true
+                    })
                     .putExtra("analysisStatus", analysisStatus)
             )
         } finally {
             frame.recycle()
         }
     }
+
+    private fun analysisToken(
+        preferences: android.content.SharedPreferences,
+        gameMode: String,
+        ruleId: String
+    ): String = listOf(
+        gameMode,
+        ruleId,
+        preferences.getString("player_side", "auto"),
+        preferences.getString("side_to_move", "auto"),
+        preferences.getInt("depth", 6),
+        preferences.getBoolean("top3", false),
+        preferences.getBoolean("our_side_only", true),
+        GameRules.autoDetectEnabled(preferences)
+    ).joinToString("/")
 
     private fun resolveSideToMove(
         preferences: android.content.SharedPreferences,
@@ -211,11 +428,15 @@ class BoardFrameProcessor(private val context: Context) {
 
     private fun resolvePlayerSide(
         board: Array<CharArray>,
-        preferences: android.content.SharedPreferences
+        preferences: android.content.SharedPreferences,
+        boardFlipped: Boolean? = null
     ): Boolean {
         val pref = preferences.getString("player_side", "auto")
         if (pref == "white") return true
         if (pref == "black") return false
+        // When semantic square bounds are available, board orientation is a better
+        // auto-side hint than assuming that the player is always White.
+        if (boardFlipped != null) return !boardFlipped
         var white = 0
         var black = 0
         for (row in 6..7) {

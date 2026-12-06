@@ -126,6 +126,7 @@ class EngineSettingsActivity : Activity() {
                 checkersRuleSection,
                 GameRules.checkersVariants.first { it.id == checkersVariant }.description
             )
+            addView(option("ตรวจจับประเภทเกมและกติกาอัตโนมัติ", GameRules.KEY_AUTO_DETECT_GAME, false))
         }
         page.addView(gameCard, sectionParams())
 
@@ -277,12 +278,13 @@ class EngineSettingsActivity : Activity() {
         checkersDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHECKERS).description
 
         val supported = GameRules.supportsCurrentAnalysis(prefs)
+        val analysisAvailable = supported || GameRules.supportsCheckersAnalysis(prefs) || GameRules.autoDetectEnabled(prefs)
         availability.text = GameRules.analysisAvailability(prefs)
-        availability.setTextColor(if (supported) 0xFF9EE7BC.toInt() else 0xFFFFD891.toInt())
-        availability.background = rounded(if (supported) 0xFF1D392F.toInt() else 0xFF352B28.toInt(), 14)
+        availability.setTextColor(if (analysisAvailable) 0xFF9EE7BC.toInt() else 0xFFFFD891.toInt())
+        availability.background = rounded(if (analysisAvailable) 0xFF1D392F.toInt() else 0xFF352B28.toInt(), 14)
 
-        analysisHeader.visibility = if (supported) View.VISIBLE else View.GONE
-        analysisSection.visibility = if (supported && analysisExpanded) View.VISIBLE else View.GONE
+        analysisHeader.visibility = if (analysisAvailable) View.VISIBLE else View.GONE
+        analysisSection.visibility = if (analysisAvailable && analysisExpanded) View.VISIBLE else View.GONE
         analysisHeader.text = expandableText(
             "การวิเคราะห์",
             "ตั้งค่าความละเอียดและฝั่งที่เล่น",
@@ -390,6 +392,12 @@ class EngineSettingsActivity : Activity() {
                     "arrows_on", "pieces_on", "our_side_only" -> sendBroadcast(
                         Intent(FloatingMenuService.ACTION_OVERLAY_OPTIONS).setPackage(packageName)
                     )
+                    GameRules.KEY_AUTO_DETECT_GAME -> {
+                        sendBroadcast(
+                            Intent(FloatingMenuService.ACTION_OVERLAY_OPTIONS).setPackage(packageName)
+                        )
+                        refreshSections()
+                    }
                     "scan_on" -> sendBroadcast(
                         Intent(FloatingMenuService.ACTION_SCAN)
                             .setPackage(packageName)

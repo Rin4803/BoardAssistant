@@ -23,6 +23,7 @@ import com.rin4803.boardassistant.service.BoardOverlayService
 import com.rin4803.boardassistant.service.FloatingMenuService
 import com.rin4803.boardassistant.service.ForegroundAppService
 import com.rin4803.boardassistant.capture.ScreenCaptureService
+import com.rin4803.boardassistant.capture.BoardFrameProcessor
 import java.util.Locale
 
 /**
@@ -58,7 +59,7 @@ class MainActivity : Activity() {
                     foregroundAppLabel = intent.getStringExtra("label")
                     refreshHome()
                 }
-                ScreenCaptureService.ACTION_BOARD -> updateBoardResult(intent)
+                ScreenCaptureService.ACTION_BOARD, BoardFrameProcessor.ACTION_BOARD -> updateBoardResult(intent)
             }
         }
     }
@@ -85,6 +86,7 @@ class MainActivity : Activity() {
         val filter = IntentFilter().apply {
             addAction(ForegroundAppService.ACTION_FOREGROUND_APP)
             addAction(ScreenCaptureService.ACTION_BOARD)
+            addAction(BoardFrameProcessor.ACTION_BOARD)
         }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -247,6 +249,18 @@ class MainActivity : Activity() {
             } else {
                 append("ช่องที่ยังอ่านไม่ได้: ").append(unknown).append('\n')
             }
+            val readerSource = intent.getStringExtra("readerSource").orEmpty()
+            append("แหล่งอ่าน: ").append(
+                when (readerSource) {
+                    "accessibility-fen" -> "Accessibility / FEN"
+                    "accessibility-squares" -> "Accessibility / ช่องกระดาน"
+                    "screenshot-template" -> "Screenshot / Template"
+                    else -> readerSource.ifBlank { "ยังไม่ทราบ" }
+                }
+            ).append('\n')
+            val readerPackage = intent.getStringExtra("readerPackage").orEmpty()
+            if (readerPackage.isNotBlank()) append("เกม: ").append(readerPackage).append('\n')
+            append("มุมมองกระดาน: ").append(if (intent.getBooleanExtra("boardFlipped", false)) "กลับด้าน" else "ปกติ").append('\n')
             append("FEN: ").append(intent.getStringExtra("fen").orEmpty()).append('\n')
             append("ตำแหน่งหมาก: ").append(intent.getStringExtra("pieces").orEmpty()).append('\n')
             append("กริด: ").append(intent.getStringExtra("grid").orEmpty())

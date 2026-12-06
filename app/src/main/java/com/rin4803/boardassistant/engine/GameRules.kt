@@ -21,6 +21,10 @@ object GameRules {
     const val KEY_GAME_MODE = "game_mode"
     const val KEY_CHESS_VARIANT = "chess_variant"
     const val KEY_CHECKERS_VARIANT = "checkers_variant"
+    const val KEY_AUTO_DETECT_GAME = "auto_detect_game"
+
+    fun autoDetectEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_AUTO_DETECT_GAME, false)
 
     data class RuleOption(
         val id: String,
@@ -109,13 +113,23 @@ object GameRules {
             variantId(preferences, MODE_CHESS) == CHESS_INTERNATIONAL
     }
 
+    fun supportsCheckersAnalysis(preferences: SharedPreferences): Boolean =
+        mode(preferences) == MODE_CHECKERS &&
+            checkersVariants.any { it.id == variantId(preferences, MODE_CHECKERS) }
+
     fun analysisAvailability(preferences: SharedPreferences): String {
         val gameMode = mode(preferences)
         val option = selectedOption(preferences, gameMode)
-        return if (supportsCurrentAnalysis(preferences)) {
-            "Stockfish พร้อมวิเคราะห์หมากรุกสากล แต่การอ่านตัวหมากอัตโนมัติรุ่นนี้ยังจำกัดชุดภาพ Chess.com และต้องอ่านครบ 64 ช่อง"
-        } else {
-            "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบอ่านหมากและ Engine สำหรับกติกานี้ยังอยู่ระหว่างพัฒนา"
+        if (autoDetectEnabled(preferences)) {
+            return "ตรวจจับเกมอัตโนมัติจาก Accessibility • หมากรุกสากลและหมากฮอสมี Engine • หมากรุกไทย/Chess960 ยังไม่รองรับ"
+        }
+        return when {
+            supportsCurrentAnalysis(preferences) ->
+                "Stockfish พร้อมวิเคราะห์หมากรุกสากล • อ่านจาก Accessibility หรือภาพ Chess.com"
+            supportsCheckersAnalysis(preferences) ->
+                "พร้อมอ่านและวิเคราะห์หมากฮอส ${option.title} แบบออฟไลน์ • ลูกศรแสดงตาเดินที่แนะนำ"
+            else ->
+                "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบวิเคราะห์กติกานี้ยังอยู่ระหว่างพัฒนา"
         }
     }
 }
