@@ -254,7 +254,7 @@ object CheckersEngine {
         }
 
         if (!extended && captured.isNotEmpty() && path.isNotEmpty()) {
-            output += Move(listOf(start) + path, captured.size)
+            output += Move(listOf(start) + path, captured)
         }
     }
 
