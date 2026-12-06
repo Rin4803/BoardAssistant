@@ -247,8 +247,14 @@ class BoardFrameProcessor(private val context: Context) {
 
             val analysisStatus = when {
                 gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
-                    "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • ระบบวิเคราะห์ตาเดินหมากฮอสยังไม่พร้อม"
+                    if (rect == null) {
+                        "อ่านหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
+                    } else {
+                        "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • ระบบวิเคราะห์ตาเดินหมากฮอสยังไม่พร้อม"
+                    }
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
+                accessibilityPosition != null && rect == null ->
+                    "อ่านตำแหน่งหมากจาก Accessibility ได้ครบ แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ จึงยังวาดลูกศรไม่ได้"
                 rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
                 !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
@@ -262,7 +268,7 @@ class BoardFrameProcessor(private val context: Context) {
 
             context.sendBroadcast(
                 Intent(ACTION_BOARD).setPackage(context.packageName)
-                    .putExtra("size", boardResult?.size ?: 0)
+                    .putExtra("size", boardResult?.size ?: accessibilityForGame?.gridSize ?: 0)
                     .putExtra("confidence", boardResult?.confidence ?: 0f)
                     .putExtra("detectionConfidence", detectedConfidence)
                     .putExtra("stableFrames", stableFrames)
