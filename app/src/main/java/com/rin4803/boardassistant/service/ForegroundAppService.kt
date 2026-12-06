@@ -129,7 +129,7 @@ class ForegroundAppService : AccessibilityService() {
         try {
             // Accessibility events can arrive many times per frame. Limit tree walks while
             // still refreshing quickly enough to catch a move before the next screenshot.
-            if (root != null && (now - lastNodeReadAt >= 250L || latestAccessibilityReading == null)) {
+            if (scanEnabled && root != null && (now - lastNodeReadAt >= 250L || latestAccessibilityReading == null)) {
                 lastNodeReadAt = now
                 val reading = AccessibilityBoardReader.read(root, pkg)
                 if (reading != null && reading.complete) {
@@ -144,7 +144,7 @@ class ForegroundAppService : AccessibilityService() {
                     latestAccessibilityReadAt = 0L
                 }
             }
-            collectText(root, summary, 0)
+            if (scanEnabled) collectText(root, summary, 0)
         } finally {
             root?.let {
                 @Suppress("DEPRECATION")
