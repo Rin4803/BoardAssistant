@@ -140,6 +140,13 @@ class CheckersEngineTest {
     }
 
     @Test
+    fun rejectsPositionsAfterOneSideHasNoPiecesLeft() {
+        val board = emptyBoard(8)
+        board[5][2] = 'w'
+        assertFalse(CheckersEngine.isValidPosition(board, "english"))
+    }
+
+    @Test
     fun analysisReturnsACompleteCoordinatePath() {
         val board = emptyBoard(8)
         board[5][2] = 'w'

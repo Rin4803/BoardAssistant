@@ -87,7 +87,7 @@ object CheckersEngine {
             "international" -> 20
             else -> return false
         }
-        return redCount <= maximum && blackCount <= maximum && redCount + blackCount > 0
+        return redCount in 1..maximum && blackCount in 1..maximum
     }
 
     internal fun legalMoveNotations(board: Array<CharArray>, redToMove: Boolean, variant: String): List<String> =
