@@ -46,7 +46,7 @@ class BoardOverlayService : Service() {
                         intent.getStringExtra("ruleLabel").orEmpty(),
                         intent.getStringExtra("analysisStatus").orEmpty(),
                         intent.getBooleanExtra("boardFlipped", false),
-                        intent.getStringExtra("fen").orEmpty()
+                        intent.getStringExtra("positionKey") ?: intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 BoardFrameProcessor.ACTION_ANALYSIS, ScreenCaptureService.ACTION_ANALYSIS -> {
@@ -56,7 +56,7 @@ class BoardOverlayService : Service() {
                         intent.getFloatExtra("right", -1f),
                         intent.getFloatExtra("bottom", -1f),
                         intent.getStringArrayListExtra("moves") ?: arrayListOf(),
-                        intent.getStringExtra("fen").orEmpty()
+                        intent.getStringExtra("positionKey") ?: intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 FloatingMenuService.ACTION_OVERLAY_OPTIONS -> view.invalidate()
@@ -194,7 +194,7 @@ class BoardOverlayService : Service() {
             } else {
                 RectF()
             }
-            moves = newMoves.filter { it.length >= 4 && it[0] in 'a'..'j' && it[1] in '1'..'9' }
+            moves = newMoves.filter { isValidMove(it) }
             invalidate()
         }
 
@@ -210,7 +210,7 @@ class BoardOverlayService : Service() {
             val arrowsEnabled = context.getSharedPreferences("floating_menu", MODE_PRIVATE)
                 .getBoolean("arrows_on", true)
             val arrowBoard = boardRect
-            if (arrowsEnabled && gameMode != "checkers" && !arrowBoard.isEmpty) {
+            if (arrowsEnabled && !arrowBoard.isEmpty) {
                 drawArrows(canvas, arrowBoard)
             }
             drawStatus(canvas)
@@ -328,42 +328,65 @@ class BoardOverlayService : Service() {
             }
         }
 
+        private fun isValidMove(move: String): Boolean {
+            if (move.contains("-")) {
+                val squares = move.split("-")
+                return squares.size >= 2 && squares.all {
+                    Regex("^[a-j](10|[1-9])$").matches(it)
+                }
+            }
+            return move.length >= 4 && move[0] in 'a'..'h' &&
+                move[1] in '1'..'8' && move[2] in 'a'..'h' && move[3] in '1'..'8'
+        }
+
         private fun drawArrows(canvas: Canvas, board: RectF) {
             for ((index, move) in moves.take(3).withIndex()) {
-                val from = squarePoint(board, move.substring(0, 2))
-                val to = squarePoint(board, move.substring(2, 4))
+                val squares = if (move.contains("-")) {
+                    move.split("-")
+                } else {
+                    listOf(move.substring(0, 2), move.substring(2, 4))
+                }
+                if (squares.size < 2) continue
                 paint.color = if (index == 0) 0xEE20A5F8.toInt() else 0xDD7CC8FF.toInt()
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = (if (index == 0) 8 else 5).dp()
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeJoin = Paint.Join.ROUND
-                canvas.drawLine(from.first, from.second, to.first, to.second, paint)
 
-                val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
-                val size = 18.dp().toDouble()
-                val left = Pair(
-                    to.first.toDouble() - size * cos(angle - .5),
-                    to.second.toDouble() - size * sin(angle - .5)
-                )
-                val right = Pair(
-                    to.first.toDouble() - size * cos(angle + .5),
-                    to.second.toDouble() - size * sin(angle + .5)
-                )
-                val path = Path().apply {
-                    moveTo(to.first, to.second)
-                    lineTo(left.first.toFloat(), left.second.toFloat())
-                    lineTo(right.first.toFloat(), right.second.toFloat())
-                    close()
+                for (segment in 1 until squares.size) {
+                    val from = squarePoint(board, squares[segment - 1])
+                    val to = squarePoint(board, squares[segment])
+                    canvas.drawLine(from.first, from.second, to.first, to.second, paint)
+                    canvas.drawCircle(from.first, from.second, 5.dp(), paint)
+                    if (segment == squares.lastIndex) {
+                        val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
+                        val size = 18.dp().toDouble()
+                        val left = Pair(
+                            to.first.toDouble() - size * cos(angle - .5),
+                            to.second.toDouble() - size * sin(angle - .5)
+                        )
+                        val right = Pair(
+                            to.first.toDouble() - size * cos(angle + .5),
+                            to.second.toDouble() - size * sin(angle + .5)
+                        )
+                        val path = Path().apply {
+                            moveTo(to.first, to.second)
+                            lineTo(left.first.toFloat(), left.second.toFloat())
+                            lineTo(right.first.toFloat(), right.second.toFloat())
+                            close()
+                        }
+                        paint.style = Paint.Style.FILL
+                        canvas.drawPath(path, paint)
+                    }
                 }
-                paint.style = Paint.Style.FILL
-                canvas.drawPath(path, paint)
-                canvas.drawCircle(from.first, from.second, 5.dp(), paint)
             }
         }
 
         private fun squarePoint(board: RectF, square: String): Pair<Float, Float> {
-            val file = square[0] - 'a'
-            val rank = square[1] - '0'
+            val match = Regex("^([a-j])(10|[1-9])$").matchEntire(square)
+                ?: return Pair(board.centerX(), board.centerY())
+            val file = match.groupValues[1][0] - 'a'
+            val rank = match.groupValues[2].toIntOrNull() ?: return Pair(board.centerX(), board.centerY())
             if (file !in 0 until boardSize || rank !in 1..boardSize) {
                 return Pair(board.centerX(), board.centerY())
             }

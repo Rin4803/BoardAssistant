@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.rin4803.boardassistant.engine.ChessPosition
+import com.rin4803.boardassistant.engine.CheckersEngine
 import com.rin4803.boardassistant.engine.EngineManager
 import com.rin4803.boardassistant.engine.GameRules
 import com.rin4803.boardassistant.vision.AccessibilityBoardReader
@@ -27,6 +28,7 @@ class BoardFrameProcessor(private val context: Context) {
     private var playerIsWhite = true
     private var lastFen: String? = null
     private var lastRuleToken: String? = null
+    private var lastCheckersKey: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
     @Volatile private var analysisSequence = 0L
@@ -50,6 +52,7 @@ class BoardFrameProcessor(private val context: Context) {
                 stableFrames = 0
                 previousPieces = null
                 lastFen = null
+                lastCheckersKey = null
                 analysisSequence++
                 whiteToMove = true
                 lastRuleToken = ruleToken
@@ -115,7 +118,7 @@ class BoardFrameProcessor(private val context: Context) {
                     it.gridSize == rule.boardSize &&
                     it.board.size == rule.boardSize &&
                     it.board.all { row -> row.size == rule.boardSize } &&
-                    it.board.all { row -> row.all { piece -> piece in setOf('.', 'w', 'W', 'b', 'B') } }
+                    CheckersEngine.isValidPosition(it.board, ruleId)
             }
             val accessibilityChess = accessibilityForGame?.takeIf {
                 GameRules.supportsCurrentAnalysis(preferences) &&
@@ -220,6 +223,7 @@ class BoardFrameProcessor(private val context: Context) {
                                             .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
                                             .putStringArrayListExtra("scores", ArrayList(lines.map { (it.scoreCp ?: 0).toString() }))
                                             .putExtra("fen", copy.fen())
+                                            .putExtra("positionKey", copy.fen())
                                             .putExtra("gameMode", gameMode)
                                             .putExtra("ruleId", ruleId)
                                             .putExtra("ruleLabel", rule.title)
@@ -238,19 +242,83 @@ class BoardFrameProcessor(private val context: Context) {
                     lastFen = null
                 }
             } else {
-                analysisSequence++
+                if (accessibilityCheckers == null) {
+                    analysisSequence++
+                    lastCheckersKey = null
+                }
                 lastFen = null
             }
 
             val piecesComplete = accessibilityCheckers != null ||
                 (pieceResult?.complete == true && positionValid)
+            val checkersRedToMove = accessibilityCheckers?.let { reading ->
+                val playerRed = when (preferences.getString("player_side", "auto")) {
+                    "white" -> true
+                    "black" -> false
+                    else -> reading.flipped?.not() ?: true
+                }
+                reading.whiteToMove ?: resolveSideToMove(preferences, playerRed)
+            }
+            val checkersPositionKey = if (accessibilityCheckers != null) {
+                "checkers:$ruleId:$checkersRedToMove:${pieces.orEmpty()}"
+            } else ""
+            if (accessibilityCheckers != null && rect != null &&
+                checkersPositionKey.isNotBlank() && checkersPositionKey != lastCheckersKey
+            ) {
+                lastCheckersKey = checkersPositionKey
+                val playerRed = when (preferences.getString("player_side", "auto")) {
+                    "white" -> true
+                    "black" -> false
+                    else -> accessibilityCheckers.flipped?.not() ?: true
+                }
+                val onlyOurSide = preferences.getBoolean("our_side_only", true)
+                val requestSequence = ++analysisSequence
+                if (!onlyOurSide || checkersRedToMove == playerRed) {
+                    val boardCopy = accessibilityCheckers.board.map { it.copyOf() }.toTypedArray()
+                    val boardRect = RectF(rect)
+                    executor.execute {
+                        val lines = runCatching {
+                            CheckersEngine.analyse(
+                                boardCopy,
+                                checkersRedToMove ?: true,
+                                ruleId,
+                                preferences.getInt("depth", 6),
+                                if (preferences.getBoolean("top3", false)) 3 else 1
+                            )
+                        }.getOrDefault(emptyList())
+                        val currentPrefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
+                        val currentMode = GameRules.mode(currentPrefs)
+                        val currentRule = GameRules.variantId(currentPrefs, currentMode)
+                        val stillSameSettings = analysisToken(currentPrefs, currentMode, currentRule) == ruleToken
+                        if (!closed && requestSequence == analysisSequence && stillSameSettings) {
+                            context.sendBroadcast(
+                                Intent(ACTION_ANALYSIS).setPackage(context.packageName)
+                                    .putStringArrayListExtra("moves", ArrayList(lines.map { it.move }))
+                                    .putStringArrayListExtra("scores", ArrayList(lines.map { it.score.toString() }))
+                                    .putExtra("fen", "")
+                                    .putExtra("positionKey", checkersPositionKey)
+                                    .putExtra("gameMode", gameMode)
+                                    .putExtra("ruleId", ruleId)
+                                    .putExtra("ruleLabel", rule.title)
+                                    .putExtra("left", boardRect.left)
+                                    .putExtra("top", boardRect.top)
+                                    .putExtra("right", boardRect.right)
+                                    .putExtra("bottom", boardRect.bottom)
+                                    .putExtra("boardFlipped", accessibilityCheckers.flipped == true)
+                            )
+                        }
+                    }
+                }
+            } else if (accessibilityCheckers == null || rect == null) {
+                lastCheckersKey = null
+            }
 
             val analysisStatus = when {
                 gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
                     if (rect == null) {
                         "อ่านหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
                     } else {
-                        "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • ระบบวิเคราะห์ตาเดินหมากฮอสยังไม่พร้อม"
+                        "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • กำลังวิเคราะห์ตาเดิน"
                     }
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
                 accessibilityPosition != null && rect == null ->
@@ -279,7 +347,10 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
                     .putExtra("pieces", pieces ?: "")
                     .putExtra("fen", fen)
-                    .putExtra("sideToMove", if (whiteToMove) "white" else "black")
+                    .putExtra("positionKey", if (accessibilityCheckers != null) checkersPositionKey else fen)
+                    .putExtra("sideToMove", if (accessibilityCheckers != null) {
+                        if (checkersRedToMove == true) "red" else "black"
+                    } else if (whiteToMove) "white" else "black")
                     .putExtra("playerSide", if (playerIsWhite) "white" else "black")
                     .putExtra("piecesConfidence", piecesConfidence)
                     .putExtra("piecesComplete", piecesComplete)

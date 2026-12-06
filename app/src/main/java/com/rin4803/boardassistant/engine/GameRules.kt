@@ -109,13 +109,20 @@ object GameRules {
             variantId(preferences, MODE_CHESS) == CHESS_INTERNATIONAL
     }
 
+    fun supportsCheckersAnalysis(preferences: SharedPreferences): Boolean =
+        mode(preferences) == MODE_CHECKERS &&
+            checkersVariants.any { it.id == variantId(preferences, MODE_CHECKERS) }
+
     fun analysisAvailability(preferences: SharedPreferences): String {
         val gameMode = mode(preferences)
         val option = selectedOption(preferences, gameMode)
-        return if (supportsCurrentAnalysis(preferences)) {
-            "Stockfish พร้อมวิเคราะห์หมากรุกสากล แต่การอ่านตัวหมากอัตโนมัติรุ่นนี้ยังจำกัดชุดภาพ Chess.com และต้องอ่านครบ 64 ช่อง"
-        } else {
-            "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบอ่านหมากและ Engine สำหรับกติกานี้ยังอยู่ระหว่างพัฒนา"
+        return when {
+            supportsCurrentAnalysis(preferences) ->
+                "Stockfish พร้อมวิเคราะห์หมากรุกสากล • อ่านจาก Accessibility หรือภาพ Chess.com"
+            supportsCheckersAnalysis(preferences) ->
+                "พร้อมอ่านและวิเคราะห์หมากฮอส ${option.title} แบบออฟไลน์ • ลูกศรแสดงตาเดินที่แนะนำ"
+            else ->
+                "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบวิเคราะห์กติกานี้ยังอยู่ระหว่างพัฒนา"
         }
     }
 }
