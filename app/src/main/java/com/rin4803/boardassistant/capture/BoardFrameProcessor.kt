@@ -7,6 +7,7 @@ import android.graphics.RectF
 import com.rin4803.boardassistant.engine.ChessPosition
 import com.rin4803.boardassistant.engine.EngineManager
 import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import com.rin4803.boardassistant.vision.AutoBoardDetector
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
@@ -31,7 +32,7 @@ class BoardFrameProcessor(private val context: Context) {
     @Volatile private var analysisSequence = 0L
     @Volatile private var closed = false
 
-    fun process(frame: Bitmap) {
+    fun process(frame: Bitmap, accessibility: AccessibilityBoardReader.Reading? = null) {
         try {
             val preferences = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
             val gameMode = GameRules.mode(preferences)
@@ -55,7 +56,23 @@ class BoardFrameProcessor(private val context: Context) {
             }
 
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastDetectAt > 3000L || detectedRect == null) {
+            val accessibilityForGame = accessibility?.takeIf {
+                it.complete && it.gridSize == rule.boardSize && it.sourcePackage.isNotBlank()
+            }
+            val accessibleBounds = accessibilityForGame?.boardBounds
+            if (accessibleBounds != null && accessibleBounds.isUsable) {
+                // Accessibility bounds are already in screen pixels, the same coordinate
+                // space used by AccessibilityService.takeScreenshot().
+                detectedRect = RectF(
+                    accessibleBounds.left.toFloat(),
+                    accessibleBounds.top.toFloat(),
+                    accessibleBounds.right.toFloat(),
+                    accessibleBounds.bottom.toFloat()
+                )
+                detectedGrid = accessibilityForGame.gridSize
+                detectedConfidence = accessibilityForGame.confidence
+                lastDetectAt = now
+            } else if (now - lastDetectAt > 3000L || detectedRect == null) {
                 val detection = AutoBoardDetector.detect(frame, rule.boardSize)
                 if (detection != null) {
                     detectedRect = detection.rect
@@ -91,19 +108,40 @@ class BoardFrameProcessor(private val context: Context) {
             stableFrames = if (signature != null && signature == lastSignature) stableFrames + 1 else 1
             lastSignature = signature
 
-            // Only standard international chess currently has a compatible piece recognizer + engine.
-            val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
-                rect != null && detectedGrid == 8 && stableFrames >= 3
-            val recognizerInstance = if (canAnalyse) {
-                recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it }
-            } else {
-                null
+            // Prefer a complete semantic position from Accessibility. Fall back to the
+            // Chess.com pixel templates only when the active game does not expose one.
+            val accessibilityChess = accessibilityForGame?.takeIf {
+                GameRules.supportsCurrentAnalysis(preferences) &&
+                    it.gridSize == 8 && it.board.size == 8 && it.board.all { row -> row.size == 8 }
             }
-            val pieceResult = recognizerInstance?.recognize(
-                frame,
-                rect!!.left.toInt(), rect.top.toInt(),
-                rect.right.toInt(), rect.bottom.toInt()
-            )
+            val accessibilityPosition = accessibilityChess?.let {
+                ChessPosition(
+                    it.board,
+                    it.whiteToMove ?: whiteToMove,
+                    it.castling,
+                    it.enPassant,
+                    it.halfmove,
+                    it.fullmove
+                )
+            }?.takeIf { it.isStructurallyValid() }
+
+            val canAnalyse = GameRules.supportsCurrentAnalysis(preferences) &&
+                rect != null && detectedGrid == 8 && (stableFrames >= 3 || accessibilityPosition != null)
+            val pieceResult = when {
+                !canAnalyse -> null
+                accessibilityPosition != null -> ChessComPieceRecognizer.Result(
+                    accessibilityPosition.board,
+                    accessibilityChess?.confidence ?: 0.96f,
+                    0,
+                    true
+                )
+                else -> (recognizer ?: ChessComPieceRecognizer(context).also { recognizer = it })
+                    .recognize(
+                        frame,
+                        rect!!.left.toInt(), rect.top.toInt(),
+                        rect.right.toInt(), rect.bottom.toInt()
+                    )
+            }
             val pieces = pieceResult?.board?.joinToString("/") { String(it) }
             var fen = ""
 
@@ -111,11 +149,27 @@ class BoardFrameProcessor(private val context: Context) {
             if (pieceResult?.complete == true && pieces != null) {
                 if (previousPieces == null) {
                     playerIsWhite = resolvePlayerSide(pieceResult.board, preferences)
-                    whiteToMove = resolveSideToMove(preferences, playerIsWhite)
+                    whiteToMove = resolveSideToMove(
+                        preferences,
+                        accessibilityChess?.whiteToMove ?: playerIsWhite
+                    )
+                } else if (accessibilityChess?.whiteToMove != null) {
+                    whiteToMove = accessibilityChess.whiteToMove
                 } else if (previousPieces != pieces) {
                     whiteToMove = !whiteToMove
                 }
-                val position = ChessPosition(pieceResult.board, whiteToMove)
+                val position = if (accessibilityPosition != null) {
+                    ChessPosition(
+                        pieceResult.board,
+                        whiteToMove,
+                        accessibilityPosition.castling,
+                        accessibilityPosition.enPassant,
+                        accessibilityPosition.halfmove,
+                        accessibilityPosition.fullmove
+                    )
+                } else {
+                    ChessPosition(pieceResult.board, whiteToMove)
+                }
                 positionValid = position.isStructurallyValid()
                 if (positionValid) {
                     previousPieces = pieces
@@ -169,7 +223,11 @@ class BoardFrameProcessor(private val context: Context) {
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
                 !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
                 !positionValid -> "อ่านภาพได้ แต่ตำแหน่งหมากไม่สมเหตุผล • รออ่านใหม่"
-                else -> "อ่านตัวหมากและตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                else -> if (accessibilityPosition != null) {
+                    "อ่านตัวหมากจาก Accessibility และตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                } else {
+                    "อ่านตัวหมากจากภาพและตรวจสอบตำแหน่งแล้ว • กำลังวิเคราะห์"
+                }
             }
 
             context.sendBroadcast(
@@ -193,6 +251,9 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("gameMode", gameMode)
                     .putExtra("ruleId", ruleId)
                     .putExtra("ruleLabel", rule.title)
+                    .putExtra("readerSource", if (accessibilityPosition != null) accessibilityChess?.source.orEmpty() else "screenshot-template")
+                    .putExtra("readerPackage", if (accessibilityPosition != null) accessibilityChess?.sourcePackage.orEmpty() else "")
+                    .putExtra("boardFlipped", accessibilityPosition != null && accessibilityChess?.flipped == true)
                     .putExtra("analysisStatus", analysisStatus)
             )
         } finally {
