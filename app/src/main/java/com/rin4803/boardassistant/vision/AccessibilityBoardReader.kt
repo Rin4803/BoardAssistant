@@ -39,7 +39,7 @@ object AccessibilityBoardReader {
         val enPassant: String = "-",
         val halfmove: Int = 0,
         val fullmove: Int = 1,
-        val flipped: Boolean = false
+        val flipped: Boolean? = null
     )
 
     /** Pure input record kept separate from Android nodes so parsing can be unit-tested. */
@@ -318,7 +318,7 @@ object AccessibilityBoardReader {
     private fun collectSquareBounds(
         nodes: List<NodeData>,
         observations: Map<String, SquareObservation>? = null
-    ): Pair<Bounds?, Boolean> {
+    ): Pair<Bounds?, Boolean?> {
         val bounds = observations?.values?.mapNotNull { it.bounds }
             ?: nodes.mapNotNull { node ->
                 if (node.square != null && (parseChessPiece(node.label.lowercase(Locale.ROOT)) != null ||
@@ -326,18 +326,18 @@ object AccessibilityBoardReader {
                         isEmptySquare(node.label.lowercase(Locale.ROOT))
                     )) node.squareBounds ?: node.nodeBounds else null
             }
-        if (bounds.size < 48) return findBoardContainer(nodes) to false
+        if (bounds.size < 48) return findBoardContainer(nodes) to null
         val board = bounds.reduce(Bounds::union)
         val ratio = board.width.toFloat() / board.height.coerceAtLeast(1)
         if (board.width < 120 || board.height < 120 || ratio !in 0.72f..1.38f) {
-            return findBoardContainer(nodes) to false
+            return findBoardContainer(nodes) to null
         }
         val a1 = observations?.get("a1")?.bounds ?: nodes.firstOrNull { it.square == "a1" }?.squareBounds
-        val flipped = if (a1 != null) {
+        val flipped = a1?.let {
             val centerX = (board.left + board.right) / 2f
             val centerY = (board.top + board.bottom) / 2f
-            (a1.left + a1.right) / 2f > centerX && (a1.top + a1.bottom) / 2f < centerY
-        } else false
+            (it.left + it.right) / 2f > centerX && (it.top + it.bottom) / 2f < centerY
+        }
         return board to flipped
     }
 
