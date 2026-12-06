@@ -126,6 +126,7 @@ class EngineSettingsActivity : Activity() {
                 checkersRuleSection,
                 GameRules.checkersVariants.first { it.id == checkersVariant }.description
             )
+            addView(option("ตรวจจับประเภทเกมและกติกาอัตโนมัติ", GameRules.KEY_AUTO_DETECT_GAME, false))
         }
         page.addView(gameCard, sectionParams())
 
@@ -391,6 +392,12 @@ class EngineSettingsActivity : Activity() {
                     "arrows_on", "pieces_on", "our_side_only" -> sendBroadcast(
                         Intent(FloatingMenuService.ACTION_OVERLAY_OPTIONS).setPackage(packageName)
                     )
+                    GameRules.KEY_AUTO_DETECT_GAME -> {
+                        sendBroadcast(
+                            Intent(FloatingMenuService.ACTION_OVERLAY_OPTIONS).setPackage(packageName)
+                        )
+                        refreshSections()
+                    }
                     "scan_on" -> sendBroadcast(
                         Intent(FloatingMenuService.ACTION_SCAN)
                             .setPackage(packageName)

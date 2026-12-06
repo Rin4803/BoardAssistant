@@ -203,8 +203,13 @@ class FloatingMenuService : Service() {
 
         val selectedMode = GameRules.mode(analysisPrefs)
         val selectedRule = GameRules.selectedOption(analysisPrefs)
+        val autoDetect = GameRules.autoDetectEnabled(analysisPrefs)
         val gameLabel = TextView(this).apply {
-            text = "${GameRules.modeTitle(selectedMode)} • ${selectedRule.title}"
+            text = if (autoDetect) {
+                "Auto detect • ค่าเริ่มต้น: ${GameRules.modeTitle(selectedMode)} / ${selectedRule.title}"
+            } else {
+                "${GameRules.modeTitle(selectedMode)} • ${selectedRule.title}"
+            }
             textSize = 12f
             setTextColor(0xFFCFC7F0.toInt())
             setPadding(2.dp(), 2.dp(), 2.dp(), 8.dp())
@@ -218,7 +223,11 @@ class FloatingMenuService : Service() {
             weightedParams()
         )
         gameControls.addView(
-            actionTile("กติกา: ${selectedRule.title}", "เปลี่ยนกติกา") { cycleRule() },
+            actionTile("กติกา: ${quickRuleTitle()}", "เปลี่ยนกติกา") { cycleRule() },
+            weightedParams()
+        )
+        gameControls.addView(
+            actionTile("Auto: ${autoDetectTitle()}", "เปิดหรือปิดการตรวจจับเกมและกติกาอัตโนมัติ") { toggleAutoDetect() },
             weightedParams()
         )
         box.addView(gameControls)
@@ -335,6 +344,15 @@ class FloatingMenuService : Service() {
         return button
     }
 
+    private fun toggleAutoDetect() {
+        val next = !GameRules.autoDetectEnabled(analysisPrefs)
+        analysisPrefs.edit().putBoolean(GameRules.KEY_AUTO_DETECT_GAME, next).apply()
+        sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+    }
+
+    private fun autoDetectTitle(): String =
+        if (GameRules.autoDetectEnabled(analysisPrefs)) "เปิด" else "ปิด"
+
     private fun cycleGameMode() {
         val current = GameRules.mode(analysisPrefs)
         val next = if (current == GameRules.MODE_CHESS) GameRules.MODE_CHECKERS else GameRules.MODE_CHESS
@@ -379,6 +397,25 @@ class FloatingMenuService : Service() {
         val depth = (analysisPrefs.getInt("depth", 6) + delta).coerceIn(1, 18)
         analysisPrefs.edit().putInt("depth", depth).apply()
         sendBroadcast(Intent(ACTION_OVERLAY_OPTIONS).setPackage(packageName))
+    }
+
+    private fun quickRuleTitle(): String {
+        val gameMode = GameRules.mode(analysisPrefs)
+        val ruleId = GameRules.variantId(analysisPrefs, gameMode)
+        return if (gameMode == GameRules.MODE_CHECKERS) {
+            when (ruleId) {
+                GameRules.CHECKERS_THAI -> "ไทย"
+                GameRules.CHECKERS_ENGLISH -> "English"
+                GameRules.CHECKERS_INTERNATIONAL -> "10×10"
+                else -> "หมากฮอส"
+            }
+        } else {
+            when (ruleId) {
+                GameRules.CHESS_THAI -> "ไทย"
+                GameRules.CHESS_960 -> "960"
+                else -> "สากล"
+            }
+        }
     }
 
     private fun playerSideTitle(): String = when (analysisPrefs.getString("player_side", "auto")) {
@@ -507,7 +544,8 @@ class FloatingMenuService : Service() {
         val rule = GameRules.selectedOption(analysisPrefs)
         val scanning = if (scanOn) "กำลังอ่านหน้าจอ" else "หยุดอ่านหน้าจอ"
         val depth = analysisPrefs.getInt("depth", 6)
-        return "$scanning\n${GameRules.modeTitle(gameMode)} • ${rule.title}\nฝั่ง: ${playerSideTitle()} • ตา: ${sideToMoveTitle()} • Depth $depth"
+        val auto = if (GameRules.autoDetectEnabled(analysisPrefs)) "เปิด" else "ปิด"
+        return "$scanning\n${GameRules.modeTitle(gameMode)} • ${rule.title}\nAuto: $auto • ฝั่ง: ${playerSideTitle()} • ตา: ${sideToMoveTitle()} • Depth $depth"
     }
 
     private fun updateStatus() {

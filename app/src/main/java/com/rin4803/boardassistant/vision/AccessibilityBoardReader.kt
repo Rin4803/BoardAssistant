@@ -39,7 +39,9 @@ object AccessibilityBoardReader {
         val enPassant: String = "-",
         val halfmove: Int = 0,
         val fullmove: Int = 1,
-        val flipped: Boolean? = null
+        val flipped: Boolean? = null,
+        val gameModeHint: String? = null,
+        val variantHint: String? = null
     )
 
     /** Pure input record kept separate from Android nodes so parsing can be unit-tested. */
@@ -71,7 +73,7 @@ object AccessibilityBoardReader {
         "(?i)(?:^|[^a-z0-9])([a-j])(10|[1-9])(?:$|[^a-z0-9])"
     )
     private val fenPattern = Regex(
-        "(?<![A-Za-z0-9/])([1-8pnbrqkPNBRQK]+(?:/[1-8pnbrqkPNBRQK]+){7})\\s+([wb])(?:\\s+([-KQkq]+|-)\\s+(-|[a-h][36])\\s+(\\d+)\\s+(\\d+))?",
+        "(?<![A-Za-z0-9/])([1-8pnbrqkPNBRQK]+(?:/[1-8pnbrqkPNBRQK]+){7})\\s+([wb])(?:\\s+([-KQkqABCDEFGHabcdefgh]+|-)\\s+(-|[a-h][36])\\s+(\\d+)\\s+(\\d+))?",
         RegexOption.IGNORE_CASE
     )
 
@@ -157,7 +159,9 @@ object AccessibilityBoardReader {
                 enPassant = parsedFen.enPassant,
                 halfmove = parsedFen.halfmove,
                 fullmove = parsedFen.fullmove,
-                flipped = cellBounds.second
+                flipped = cellBounds.second,
+                gameModeHint = "chess",
+                variantHint = detectVariantHint("$lowerAllText $lowerPackage", false, 8, parsedFen.castling)
             )
         }
 
@@ -236,6 +240,8 @@ object AccessibilityBoardReader {
         }
         val boundsAndFlip = collectSquareBounds(nodes, observations)
         val textForTurn = nodes.joinToString(" ") { it.label }.lowercase(Locale.ROOT)
+        val draughtsPieces = board.any { row -> row.any { it == 'w' || it == 'W' } }
+        val isDraughts = preferDraughts || draughtsPieces
         val turn = when {
             Regex("\\b(red|white|light)(?:'s)?\\s+(?:turn|move|to move|to play)\\b").containsMatchIn(textForTurn) -> true
             Regex("\\bblack(?:'s)?\\s+(?:turn|move|to move|to play)\\b").containsMatchIn(textForTurn) -> false
@@ -252,8 +258,34 @@ object AccessibilityBoardReader {
             sourcePackage = packageName,
             source = "accessibility-squares",
             squaresRead = required,
-            flipped = boundsAndFlip.second
+            flipped = boundsAndFlip.second,
+            gameModeHint = if (isDraughts) "checkers" else "chess",
+            variantHint = detectVariantHint("$lowerAllText $lowerPackage", isDraughts, gridSize)
         )
+    }
+
+    private fun detectVariantHint(
+        text: String,
+        draughts: Boolean,
+        gridSize: Int,
+        castling: String? = null
+    ): String? {
+        val lower = text.lowercase(Locale.ROOT)
+        return if (draughts) {
+            when {
+                gridSize == 10 -> "international"
+                Regex("\\b(english|american)\\b").containsMatchIn(lower) -> "english"
+                Regex("\\b(thai|makhos)\\b").containsMatchIn(lower) -> "thai"
+                else -> null
+            }
+        } else {
+            when {
+                Regex("\\b(chess960|fischer\\s*random)\\b").containsMatchIn(lower) -> "chess960"
+                Regex("\\b(makruk|thai chess)\\b").containsMatchIn(lower) -> "thai"
+                castling?.any { it !in "KQkq-" } == true -> "chess960"
+                else -> "international"
+            }
+        }
     }
 
     private fun parseFen(groups: List<String>): ParsedFen? {

@@ -31,9 +31,31 @@ class AccessibilityBoardReaderTest {
         assertEquals("e3", reading.enPassant)
         assertEquals(4, reading.halfmove)
         assertEquals(12, reading.fullmove)
+        assertEquals("chess", reading.gameModeHint)
+        assertEquals("international", reading.variantHint)
         assertNull(reading.flipped)
         assertEquals('k', reading.board[0][4])
         assertEquals('P', reading.board[6][0])
+    }
+
+    @Test
+    fun detectsChess960FromRookFileCastlingRightsInFen() {
+        val fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w AHah - 0 1"
+        val reading = AccessibilityBoardReader.parseNodes(
+            "chess960.app",
+            listOf(
+                AccessibilityBoardReader.NodeData(
+                    label = "Current position FEN: " + fen,
+                    viewId = "position_fen",
+                    square = null,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            )
+        )
+        assertNotNull(reading)
+        assertEquals("chess", reading!!.gameModeHint)
+        assertEquals("chess960", reading.variantHint)
     }
 
     @Test
@@ -67,6 +89,8 @@ class AccessibilityBoardReaderTest {
         assertEquals('P', reading.board[6][3])
         assertEquals('K', reading.board[7][4])
         assertEquals('.', reading.board[4][4])
+        assertEquals("chess", reading.gameModeHint)
+        assertEquals("international", reading.variantHint)
     }
 
     @Test
@@ -124,6 +148,8 @@ class AccessibilityBoardReaderTest {
         assertEquals(100, reading.squaresRead)
         assertEquals('w', reading.board[0][0])
         assertEquals('B', reading.board[9][9])
+        assertEquals("checkers", reading.gameModeHint)
+        assertEquals("international", reading.variantHint)
     }
 
     @Test
@@ -232,6 +258,15 @@ class AccessibilityBoardReaderTest {
             }
         }
 
+        nodes.add(
+            AccessibilityBoardReader.NodeData(
+                label = "English Checkers board",
+                viewId = "game_variant",
+                square = null,
+                squareBounds = null,
+                nodeBounds = null
+            )
+        )
         val reading = AccessibilityBoardReader.parseNodes("checkers.app", nodes, "checkers")
         assertNotNull(reading)
         assertTrue(reading!!.complete)
@@ -240,6 +275,8 @@ class AccessibilityBoardReaderTest {
         assertEquals('w', reading.board[2][1])
         assertEquals('B', reading.board[5][2])
         assertEquals('.', reading.board[0][0])
+        assertEquals("checkers", reading.gameModeHint)
+        assertEquals("english", reading.variantHint)
     }
 
     @Test

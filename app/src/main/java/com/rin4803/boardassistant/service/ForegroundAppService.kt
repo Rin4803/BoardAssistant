@@ -14,6 +14,7 @@ import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import com.rin4803.boardassistant.capture.BoardFrameProcessor
+import com.rin4803.boardassistant.engine.GameRules
 import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import java.util.concurrent.Executors
 
@@ -35,8 +36,19 @@ class ForegroundAppService : AccessibilityService() {
 
     private val scanReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != FloatingMenuService.ACTION_SCAN) return
-            setScanningEnabled(intent.getBooleanExtra("enabled", true))
+            when (intent?.action) {
+                FloatingMenuService.ACTION_SCAN ->
+                    setScanningEnabled(intent.getBooleanExtra("enabled", true))
+                FloatingMenuService.ACTION_OVERLAY_OPTIONS -> {
+                    latestAccessibilityReading = null
+                    latestAccessibilityPackage = null
+                    latestAccessibilityReadAt = 0L
+                    lastNodeReadAt = 0L
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
+                }
+            }
         }
     }
 
@@ -68,7 +80,10 @@ class ForegroundAppService : AccessibilityService() {
 
     private fun registerScanReceiver() {
         if (scanReceiverRegistered) return
-        val filter = IntentFilter(FloatingMenuService.ACTION_SCAN)
+        val filter = IntentFilter().apply {
+            addAction(FloatingMenuService.ACTION_SCAN)
+            addAction(FloatingMenuService.ACTION_OVERLAY_OPTIONS)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -132,8 +147,12 @@ class ForegroundAppService : AccessibilityService() {
             // still refreshing quickly enough to catch a move before the next screenshot.
             if (scanEnabled && root != null && now - lastNodeReadAt >= 250L) {
                 lastNodeReadAt = now
-                val selectedGameMode = getSharedPreferences("analysis_settings", MODE_PRIVATE)
-                    .getString("game_mode", "chess")
+                val analysisPreferences = getSharedPreferences("analysis_settings", MODE_PRIVATE)
+                val selectedGameMode = if (GameRules.autoDetectEnabled(analysisPreferences)) {
+                    null
+                } else {
+                    GameRules.mode(analysisPreferences)
+                }
                 val reading = AccessibilityBoardReader.read(root, pkg, selectedGameMode)
                 if (reading != null && reading.complete) {
                     latestAccessibilityReading = reading

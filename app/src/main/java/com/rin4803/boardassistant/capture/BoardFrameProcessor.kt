@@ -37,9 +37,32 @@ class BoardFrameProcessor(private val context: Context) {
     fun process(frame: Bitmap, accessibility: AccessibilityBoardReader.Reading? = null) {
         try {
             val preferences = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
-            val gameMode = GameRules.mode(preferences)
-            val ruleId = GameRules.variantId(preferences, gameMode)
-            val rule = GameRules.selectedOption(preferences, gameMode)
+            val autoDetect = GameRules.autoDetectEnabled(preferences)
+            val requestedMode = GameRules.mode(preferences)
+            val detectedMode = accessibility?.gameModeHint?.takeIf {
+                it == GameRules.MODE_CHESS || it == GameRules.MODE_CHECKERS
+            }
+            val gameMode = if (autoDetect) detectedMode ?: requestedMode else requestedMode
+            val options = if (gameMode == GameRules.MODE_CHECKERS) {
+                GameRules.checkersVariants
+            } else {
+                GameRules.chessVariants
+            }
+            val detectedRule = if (autoDetect) {
+                accessibility?.variantHint?.takeIf { id -> options.any { it.id == id } }
+            } else null
+            val selectedRuleId = GameRules.variantId(preferences, gameMode)
+            val fallbackRuleId = if (
+                autoDetect && gameMode == GameRules.MODE_CHECKERS &&
+                accessibility?.gridSize == 8 && selectedRuleId == GameRules.CHECKERS_INTERNATIONAL
+            ) GameRules.CHECKERS_THAI else selectedRuleId
+            val ruleId = detectedRule
+                ?: if (autoDetect && gameMode == GameRules.MODE_CHECKERS && accessibility?.gridSize == 10) {
+                    GameRules.CHECKERS_INTERNATIONAL
+                } else {
+                    fallbackRuleId
+                }
+            val rule = options.firstOrNull { it.id == ruleId } ?: GameRules.selectedOption(preferences, gameMode)
             val ruleToken = analysisToken(preferences, gameMode, ruleId)
 
             // Re-detect immediately after the user changes game type or board dimensions.
@@ -323,7 +346,7 @@ class BoardFrameProcessor(private val context: Context) {
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
                 accessibilityPosition != null && rect == null ->
                     "อ่านตำแหน่งหมากจาก Accessibility ได้ครบ แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ จึงยังวาดลูกศรไม่ได้"
-                rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
+                rect == null -> if (autoDetect) "กำลังค้นหากระดานและตรวจจับเกมอัตโนมัติ" else "กำลังค้นหากระดานหมากรุกสากล"
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
                 !pieceResult.complete -> "พบกระดาน • ยังอ่านตัวหมากไม่ครบ ${pieceResult.unknownSquares}/64 ช่อง"
                 !positionValid -> "อ่านภาพได้ แต่ตำแหน่งหมากไม่สมเหตุผล • รออ่านใหม่"
@@ -390,7 +413,8 @@ class BoardFrameProcessor(private val context: Context) {
         preferences.getString("side_to_move", "auto"),
         preferences.getInt("depth", 6),
         preferences.getBoolean("top3", false),
-        preferences.getBoolean("our_side_only", true)
+        preferences.getBoolean("our_side_only", true),
+        GameRules.autoDetectEnabled(preferences)
     ).joinToString("/")
 
     private fun resolveSideToMove(
