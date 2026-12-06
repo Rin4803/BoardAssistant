@@ -278,7 +278,7 @@ class EngineSettingsActivity : Activity() {
         checkersDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHECKERS).description
 
         val supported = GameRules.supportsCurrentAnalysis(prefs)
-        val analysisAvailable = supported || GameRules.supportsCheckersAnalysis(prefs)
+        val analysisAvailable = supported || GameRules.supportsCheckersAnalysis(prefs) || GameRules.autoDetectEnabled(prefs)
         availability.text = GameRules.analysisAvailability(prefs)
         availability.setTextColor(if (analysisAvailable) 0xFF9EE7BC.toInt() else 0xFFFFD891.toInt())
         availability.background = rounded(if (analysisAvailable) 0xFF1D392F.toInt() else 0xFF352B28.toInt(), 14)

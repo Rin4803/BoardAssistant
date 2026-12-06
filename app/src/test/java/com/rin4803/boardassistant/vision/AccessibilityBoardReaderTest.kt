@@ -59,6 +59,26 @@ class AccessibilityBoardReaderTest {
     }
 
     @Test
+    fun detectsChess960FromRookFileCastlingRightsInFen() {
+        val fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w AHah - 0 1"
+        val reading = AccessibilityBoardReader.parseNodes(
+            "chess960.app",
+            listOf(
+                AccessibilityBoardReader.NodeData(
+                    label = "Current position FEN: " + fen,
+                    viewId = "position_fen",
+                    square = null,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            )
+        )
+        assertNotNull(reading)
+        assertEquals("chess", reading!!.gameModeHint)
+        assertEquals("chess960", reading.variantHint)
+    }
+
+    @Test
     fun acceptsOnlyACompleteSetOfLabeledSquares() {
         val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
         for (row in 0 until 8) {

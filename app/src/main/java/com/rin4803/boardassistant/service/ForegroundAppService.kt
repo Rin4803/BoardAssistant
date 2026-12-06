@@ -40,10 +40,39 @@ class ForegroundAppService : AccessibilityService() {
                 FloatingMenuService.ACTION_SCAN ->
                     setScanningEnabled(intent.getBooleanExtra("enabled", true))
                 FloatingMenuService.ACTION_OVERLAY_OPTIONS -> {
-                    latestAccessibilityReading = null
-                    latestAccessibilityPackage = null
-                    latestAccessibilityReadAt = 0L
-                    lastNodeReadAt = 0L
+                    val pkg = foregroundPackage
+                    val root = rootInActiveWindow
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (root != null) {
+                        try {
+                            if (pkg != null && root.packageName?.toString() == pkg) {
+                                val analysisPreferences = getSharedPreferences("analysis_settings", MODE_PRIVATE)
+                                val selectedGameMode = if (GameRules.autoDetectEnabled(analysisPreferences)) {
+                                    null
+                                } else {
+                                    GameRules.mode(analysisPreferences)
+                                }
+                                latestAccessibilityReading = runCatching {
+                                    AccessibilityBoardReader.read(root, pkg, selectedGameMode)
+                                }.getOrNull()
+                                latestAccessibilityPackage = pkg
+                                latestAccessibilityReadAt = now
+                                lastNodeReadAt = now
+                            } else if (pkg == null) {
+                                latestAccessibilityReading = null
+                                latestAccessibilityPackage = null
+                                latestAccessibilityReadAt = 0L
+                                lastNodeReadAt = 0L
+                            }
+                        } finally {
+                            root.recycle()
+                        }
+                    } else {
+                        latestAccessibilityReading = null
+                        latestAccessibilityPackage = null
+                        latestAccessibilityReadAt = 0L
+                        lastNodeReadAt = 0L
+                    }
                     screenshotAccessibilityReading = null
                     screenshotAccessibilityReadAt = 0L
                     screenshotRequestedPackage = null
