@@ -309,6 +309,7 @@ class BoardFrameProcessor(private val context: Context) {
                     }
                 }
             } else if (accessibilityCheckers == null || rect == null) {
+                if (accessibilityCheckers != null && rect == null) analysisSequence++
                 lastCheckersKey = null
             }
 
