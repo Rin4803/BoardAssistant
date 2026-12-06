@@ -24,6 +24,35 @@ class CheckersEngineTest {
     }
 
     @Test
+    fun thaiMenCannotCaptureBackward() {
+        val board = emptyBoard(8)
+        board[3][2] = 'w' // c5
+        board[4][3] = 'b' // d4
+        val moves = CheckersEngine.legalMoveNotations(board, true, "thai")
+        assertFalse(moves.contains("c5-e3"))
+    }
+
+    @Test
+    fun thaiFlyingKingMustLandImmediatelyBehindCapturedPiece() {
+        val board = emptyBoard(8)
+        board[5][2] = 'W' // c3
+        board[2][5] = 'b' // f6
+        val moves = CheckersEngine.legalMoveNotations(board, true, "thai")
+        assertTrue(moves.contains("c3-g7"))
+        assertFalse(moves.contains("c3-h8"))
+    }
+
+    @Test
+    fun internationalFlyingKingMayChooseAnyEmptyLandingBeyondCapturedPiece() {
+        val board = emptyBoard(10)
+        board[7][2] = 'W' // c3
+        board[4][5] = 'b' // f6
+        val moves = CheckersEngine.legalMoveNotations(board, true, "international")
+        assertTrue(moves.contains("c3-g7"))
+        assertTrue(moves.contains("c3-h8"))
+    }
+
+    @Test
     fun mandatoryCaptureRemovesQuietMoves() {
         val board = emptyBoard(8)
         board[5][2] = 'w' // c3
@@ -50,6 +79,44 @@ class CheckersEngineTest {
         val moves = CheckersEngine.legalMoveNotations(board, true, "english")
         assertTrue(moves.contains("c3-d4"))
         assertFalse(moves.contains("c3-f6"))
+    }
+
+    @Test
+    fun internationalCaptureMustTakeTheLargestNumberOfPieces() {
+        val board = emptyBoard(10)
+        board[7][2] = 'w' // c3
+        board[6][3] = 'b' // d4
+        board[4][5] = 'b' // f6
+        board[7][7] = 'w' // h3
+        board[6][8] = 'b' // i4
+        val moves = CheckersEngine.legalMoveNotations(board, true, "international")
+        assertTrue(moves.isNotEmpty())
+        assertTrue(moves.all { it.startsWith("c3-") })
+        assertTrue(moves.contains("c3-e5-g7"))
+        assertFalse(moves.contains("h3-j5"))
+    }
+
+    @Test
+    fun internationalKingCannotPassThroughAPieceAlreadyCapturedThisTurn() {
+        val board = emptyBoard(10)
+        board[7][2] = 'W' // c3
+        board[5][4] = 'b' // e5
+        board[8][1] = 'b' // b2, behind the captured piece after the king turns back
+        val moves = CheckersEngine.legalMoveNotations(board, true, "international")
+        assertFalse(moves.any {
+            val path = it.split("-")
+            path.size > 2 && path.first() == "c3" && path.last() == "a1"
+        })
+    }
+
+    @Test
+    fun internationalManContinuesAsKingAfterPromotingDuringCapture() {
+        val board = emptyBoard(10)
+        board[2][2] = 'w' // c8
+        board[1][3] = 'b' // d9
+        board[1][5] = 'b' // f9
+        val moves = CheckersEngine.legalMoveNotations(board, true, "international")
+        assertTrue(moves.contains("c8-e10-g8"))
     }
 
     @Test

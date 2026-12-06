@@ -11,7 +11,8 @@ import kotlin.math.max
 object CheckersEngine {
     data class Line(val move: String, val score: Int, val captured: Int)
 
-    private data class Move(val path: List<Int>, val captured: Int) {
+    private data class Move(val path: List<Int>, val capturedSquares: Set<Int>) {
+        val captured: Int get() = capturedSquares.size
         fun notation(size: Int): String = path.joinToString("-") { squareName(it, size) }
     }
 
@@ -146,7 +147,7 @@ object CheckersEngine {
                 var r = row + dr
                 var c = col + dc
                 while (inside(r, c, size) && board[r][c] == '.') {
-                    result += Move(listOf(row * size + col, r * size + c), 0)
+                    result += Move(listOf(row * size + col, r * size + c), emptySet())
                     if (!king || !isFlyingKing(variant)) break
                     r += dr
                     c += dc
@@ -171,8 +172,8 @@ object CheckersEngine {
         val king = piece == 'W' || piece == 'B'
         val directions = when {
             king -> ALL_DIRECTIONS
-            variant == "english" -> forwardDirections(piece == 'w')
-            else -> ALL_DIRECTIONS
+            variant == "international" -> ALL_DIRECTIONS
+            else -> forwardDirections(piece == 'w')
         }
         var extended = false
 
@@ -188,24 +189,35 @@ object CheckersEngine {
                 val capturedIndex = r * size + c
                 r += dr
                 c += dc
-                while (inside(r, c, size) && board[r][c] == '.') {
-                    val landing = r * size + c
+                val landingRows = if (variant == "thai") {
+                    if (inside(r, c, size) && board[r][c] == '.') listOf(r to c) else emptyList()
+                } else {
+                    val possible = ArrayList<Pair<Int, Int>>()
+                    var landingRow = r
+                    var landingCol = c
+                    while (inside(landingRow, landingCol, size) && board[landingRow][landingCol] == '.') {
+                        possible += landingRow to landingCol
+                        landingRow += dr
+                        landingCol += dc
+                    }
+                    possible
+                }
+                for ((landingRow, landingCol) in landingRows) {
+                    val landing = landingRow * size + landingCol
                     val nextBoard = copyBoard(board)
                     nextBoard[row][col] = '.'
-                    nextBoard[capturedIndex / size][capturedIndex % size] = '.'
-                    nextBoard[r][c] = piece
+                    if (variant == "thai") nextBoard[capturedIndex / size][capturedIndex % size] = '.'
+                    nextBoard[landingRow][landingCol] = piece
                     val nextCaptured = captured + capturedIndex
                     val nextPath = path + landing
                     val continuations = ArrayList<Move>()
-                    collectCaptures(nextBoard, r, c, piece, start, nextPath, nextCaptured, variant, continuations)
+                    collectCaptures(nextBoard, landingRow, landingCol, piece, start, nextPath, nextCaptured, variant, continuations)
                     if (continuations.isEmpty()) {
-                        output += Move(listOf(start) + nextPath, nextCaptured.size)
+                        output += Move(listOf(start) + nextPath, nextCaptured)
                     } else {
                         output += continuations
                     }
                     extended = true
-                    r += dr
-                    c += dc
                 }
             } else {
                 val middleRow = row + dr
@@ -221,19 +233,19 @@ object CheckersEngine {
                 val landing = landingRow * size + landingCol
                 val nextBoard = copyBoard(board)
                 nextBoard[row][col] = '.'
-                nextBoard[middleRow][middleCol] = '.'
+                if (variant == "thai") nextBoard[middleRow][middleCol] = '.'
                 val promotes = isPromotion(piece, landingRow, size)
                 val movedPiece = if (promotes) promote(piece) else piece
                 nextBoard[landingRow][landingCol] = movedPiece
                 val nextCaptured = captured + capturedIndex
                 val nextPath = path + landing
-                val mustStopAtPromotion = promotes && variant != "thai"
+                val mustStopAtPromotion = promotes && variant != "international"
                 val continuations = ArrayList<Move>()
                 if (!mustStopAtPromotion) {
                     collectCaptures(nextBoard, landingRow, landingCol, movedPiece, start, nextPath, nextCaptured, variant, continuations)
                 }
                 if (continuations.isEmpty()) {
-                    output += Move(listOf(start) + nextPath, nextCaptured.size)
+                    output += Move(listOf(start) + nextPath, nextCaptured)
                 } else {
                     output += continuations
                 }
@@ -250,33 +262,10 @@ object CheckersEngine {
         val result = copyBoard(board)
         val size = board.size
         val start = move.path.first()
-        val fromRow = start / size
-        val fromCol = start % size
-        var piece = result[fromRow][fromCol]
-        result[fromRow][fromCol] = '.'
-        for (index in 1 until move.path.size) {
-            val previous = move.path[index - 1]
-            val next = move.path[index]
-            val r1 = previous / size
-            val c1 = previous % size
-            val r2 = next / size
-            val c2 = next % size
-            if (abs(r2 - r1) > 1 && abs(c2 - c1) > 1) {
-                val stepR = if (r2 > r1) 1 else -1
-                val stepC = if (c2 > c1) 1 else -1
-                var r = r1 + stepR
-                var c = c1 + stepC
-                while (r != r2 && c != c2) {
-                    if (result[r][c] != '.') {
-                        result[r][c] = '.'
-                        break
-                    }
-                    r += stepR
-                    c += stepC
-                }
-            } else if (abs(r2 - r1) == 2) {
-                result[(r1 + r2) / 2][(c1 + c2) / 2] = '.'
-            }
+        var piece = result[start / size][start % size]
+        result[start / size][start % size] = '.'
+        for (captured in move.capturedSquares) {
+            result[captured / size][captured % size] = '.'
         }
         val final = move.path.last()
         val finalRow = final / size
