@@ -201,18 +201,37 @@ object AccessibilityBoardReader {
             coordinates.any { it.first >= 8 || it.second >= 8 } || observations.size >= 85
         ) 10 else 8
         val required = gridSize * gridSize
-        if (observations.size != required) return null
+        val observedParity = coordinates.firstOrNull()?.let { (col, rankIndex) ->
+            ((gridSize - 1 - rankIndex) + col) and 1
+        }
+        // Some draughts apps expose only the playable dark squares. Accept that
+        // compact representation only when all 32/50 playable coordinates are
+        // present and share one checkerboard parity; missing playable squares are
+        // never assumed empty.
+        val playableSquaresOnly = preferDraughts &&
+            observations.size == required / 2 &&
+            observedParity != null &&
+            coordinates.all { (col, rankIndex) ->
+                (((gridSize - 1 - rankIndex) + col) and 1) == observedParity
+            }
+        if (observations.size != required && !playableSquaresOnly) return null
 
         for (row in 0 until gridSize) for (col in 0 until gridSize) {
             val square = ('a'.code + col).toChar().toString() + (gridSize - row).toString()
-            val observation = observations[square] ?: return null
-            if (!observation.empty && observation.piece == null) return null
+            val observation = observations[square]
+            if (observation == null) {
+                // Only non-playable squares may be inferred empty in a sparse
+                // draughts board. A missing playable square invalidates the read.
+                if (!playableSquaresOnly || ((row + col) and 1) == observedParity) return null
+            } else if (!observation.empty && observation.piece == null) {
+                return null
+            }
         }
 
         val board = Array(gridSize) { row ->
             CharArray(gridSize) { col ->
                 val square = ('a'.code + col).toChar().toString() + (gridSize - row).toString()
-                observations.getValue(square).piece ?: '.'
+                observations[square]?.piece ?: '.'
             }
         }
         val boundsAndFlip = collectSquareBounds(nodes, observations)
@@ -335,7 +354,7 @@ object AccessibilityBoardReader {
                         isEmptySquare(node.label.lowercase(Locale.ROOT))
                     )) node.squareBounds ?: node.nodeBounds else null
             }
-        if (bounds.size < 48) return findBoardContainer(nodes) to null
+        if (bounds.size < 24) return findBoardContainer(nodes) to null
         val board = bounds.reduce(Bounds::union)
         val ratio = board.width.toFloat() / board.height.coerceAtLeast(1)
         if (board.width < 120 || board.height < 120 || ratio !in 0.72f..1.38f) {

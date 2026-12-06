@@ -209,4 +209,58 @@ class AccessibilityBoardReaderTest {
         assertEquals('W', reading.board[7][7])
     }
 
+
+    @Test
+    fun acceptsCompletePlayableSquareOnlyCheckersAccessibilityTree() {
+        val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                if (((row + col) and 1) != 1) continue
+                val square = ('a'.code + col).toChar().toString() + (8 - row)
+                val label = when (square) {
+                    "b6" -> "Square $square red man"
+                    "c3" -> "Square $square black king"
+                    else -> "Square $square empty"
+                }
+                nodes += AccessibilityBoardReader.NodeData(
+                    label = label,
+                    viewId = "board_square_$square",
+                    square = square,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            }
+        }
+
+        val reading = AccessibilityBoardReader.parseNodes("checkers.app", nodes, "checkers")
+        assertNotNull(reading)
+        assertTrue(reading!!.complete)
+        assertEquals(8, reading.gridSize)
+        assertEquals(64, reading.squaresRead)
+        assertEquals('w', reading.board[2][1])
+        assertEquals('B', reading.board[5][2])
+        assertEquals('.', reading.board[0][0])
+    }
+
+    @Test
+    fun rejectsPlayableSquareOnlyBoardWhenOnePlayableSquareIsMissing() {
+        val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                if (((row + col) and 1) != 1) continue
+                val square = ('a'.code + col).toChar().toString() + (8 - row)
+                if (square == "b6") continue
+                nodes += AccessibilityBoardReader.NodeData(
+                    label = "Square $square empty",
+                    viewId = "board_square_$square",
+                    square = square,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            }
+        }
+
+        assertNull(AccessibilityBoardReader.parseNodes("checkers.app", nodes, "checkers"))
+    }
+
 }
