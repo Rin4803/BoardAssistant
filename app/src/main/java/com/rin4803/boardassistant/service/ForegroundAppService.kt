@@ -132,7 +132,9 @@ class ForegroundAppService : AccessibilityService() {
             // still refreshing quickly enough to catch a move before the next screenshot.
             if (scanEnabled && root != null && now - lastNodeReadAt >= 250L) {
                 lastNodeReadAt = now
-                val reading = AccessibilityBoardReader.read(root, pkg)
+                val selectedGameMode = getSharedPreferences("analysis_settings", MODE_PRIVATE)
+                    .getString("game_mode", "chess")
+                val reading = AccessibilityBoardReader.read(root, pkg, selectedGameMode)
                 if (reading != null && reading.complete) {
                     latestAccessibilityReading = reading
                     latestAccessibilityPackage = pkg

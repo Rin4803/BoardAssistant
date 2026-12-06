@@ -180,4 +180,33 @@ class AccessibilityBoardReaderTest {
         assertEquals(AccessibilityBoardReader.Bounds(0, 0, 800, 800), reading.boardBounds)
     }
 
+
+    @Test
+    fun interpretsBlackAndWhiteKingLabelsAsDraughtsKingsWhenCheckersSelected() {
+        val nodes = ArrayList<AccessibilityBoardReader.NodeData>()
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                val square = ('a'.code + col).toChar().toString() + (8 - row)
+                val label = when (square) {
+                    "a8" -> "Square a8 black king"
+                    "h1" -> "Square h1 white king"
+                    else -> "Square $square empty"
+                }
+                nodes += AccessibilityBoardReader.NodeData(
+                    label = label,
+                    viewId = "board_square_$square",
+                    square = square,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            }
+        }
+
+        val reading = AccessibilityBoardReader.parseNodes("unknown.game", nodes, "checkers")
+        assertNotNull(reading)
+        assertTrue(reading!!.complete)
+        assertEquals('B', reading.board[0][0])
+        assertEquals('W', reading.board[7][7])
+    }
+
 }

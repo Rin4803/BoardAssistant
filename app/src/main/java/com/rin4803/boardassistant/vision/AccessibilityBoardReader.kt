@@ -79,11 +79,11 @@ object AccessibilityBoardReader {
      * Traverse a bounded portion of the active window. No screenshot or gesture APIs
      * are used here; this class only reads information the game exposes to accessibility.
      */
-    fun read(root: AccessibilityNodeInfo?, packageName: String): Reading? {
+    fun read(root: AccessibilityNodeInfo?, packageName: String, gameMode: String? = null): Reading? {
         if (root == null || packageName.isBlank()) return null
         val nodes = ArrayList<NodeData>(256)
         collect(root, null, null, 0, nodes)
-        return parseNodes(packageName, nodes)
+        return parseNodes(packageName, nodes, gameMode)
     }
 
     private fun collect(
@@ -129,9 +129,14 @@ object AccessibilityBoardReader {
         }
     }
 
-    internal fun parseNodes(packageName: String, nodes: List<NodeData>): Reading? {
+    internal fun parseNodes(packageName: String, nodes: List<NodeData>, gameMode: String? = null): Reading? {
         if (nodes.isEmpty()) return null
         val allText = nodes.joinToString(" ") { it.label + " " + it.viewId }
+        val lowerPackage = packageName.lowercase(Locale.ROOT)
+        val lowerAllText = allText.lowercase(Locale.ROOT)
+        val preferDraughts = gameMode.equals("checkers", ignoreCase = true) ||
+            Regex("(checkers|draughts|makhos|dama)").containsMatchIn(lowerPackage) ||
+            Regex("\\b(checker|draughts|crowned|man|dam)\\b").containsMatchIn(lowerAllText)
 
         val fenMatch = fenPattern.find(allText)
         val parsedFen = fenMatch?.let { parseFen(it.groupValues) }
@@ -160,7 +165,11 @@ object AccessibilityBoardReader {
         for (node in nodes) {
             val square = node.square ?: extractSquare(node.label + " " + node.viewId) ?: continue
             val lower = (node.label + " " + node.viewId).lowercase(Locale.ROOT)
-            val piece = parseChessPiece(lower) ?: parseDraughtsPiece(lower)
+            val piece = if (preferDraughts) {
+                parseDraughtsPiece(lower) ?: parseChessPiece(lower)
+            } else {
+                parseChessPiece(lower) ?: parseDraughtsPiece(lower)
+            }
             val isEmpty = isEmptySquare(lower)
             if (piece == null && !isEmpty) continue
 
