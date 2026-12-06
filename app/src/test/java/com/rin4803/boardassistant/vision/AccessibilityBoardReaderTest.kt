@@ -136,6 +136,39 @@ class AccessibilityBoardReaderTest {
         assertNull(AccessibilityBoardReader.parseNodes("unknown.game", nodes))
     }
 
+    @Test
+    fun thaiOnlyModeDoesNotAcceptChessFenAsACheckersPosition() {
+        val reading = AccessibilityBoardReader.parseNodes(
+            "some.game",
+            listOf(
+                AccessibilityBoardReader.NodeData(
+                    label = "Current position FEN: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    viewId = "position_fen",
+                    square = null,
+                    squareBounds = null,
+                    nodeBounds = null
+                )
+            ),
+            "checkers"
+        )
+        assertNull(reading)
+    }
+
+    @Test
+    fun thaiOnlyModeDoesNotInterpretChessPieceLabelsAsCheckersPieces() {
+        val nodes = (0 until 64).map { index ->
+            val square = ('a'.code + index % 8).toChar().toString() + (8 - index / 8)
+            AccessibilityBoardReader.NodeData(
+                label = if (index == 0) "Square $square white king" else "Square $square empty",
+                viewId = "board_square_$square",
+                square = square,
+                squareBounds = null,
+                nodeBounds = null
+            )
+        }
+        assertNull(AccessibilityBoardReader.parseNodes("unknown.game", nodes, "checkers"))
+    }
+
     private fun startingPiece(row: Int, col: Int): String? {
         val backRank = arrayOf("rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook")
         return when (row) {

@@ -159,5 +159,53 @@ class CheckersEngineTest {
         assertTrue(lines.first().move.matches(Regex("[a-h][1-8]-[a-h][1-8](?:-[a-h][1-8])*")))
     }
 
+    @Test
+    fun thaiCaptureCanContinueAcrossSeveralJumpsAndRemovesEachCapturedPiece() {
+        val board = emptyBoard(8)
+        board[5][2] = 'w' // c3
+        board[4][3] = 'b' // d4
+        board[2][5] = 'b' // f6
+
+        val moves = CheckersEngine.legalMoveNotations(board, true, "thai")
+        assertTrue(moves.contains("c3-e5-g7"))
+
+        val result = CheckersEngine.resultingBoardAfterMove(board, true, "thai", "c3-e5-g7")
+        assertTrue(result != null)
+        assertTrue(result!![1][6] == 'w')
+        assertTrue(result[4][3] == '.')
+        assertTrue(result[2][5] == '.')
+    }
+
+    @Test
+    fun thaiManStopsItsCaptureTurnWhenPromoted() {
+        val board = emptyBoard(8)
+        board[2][2] = 'w' // c6
+        board[1][3] = 'b' // d7
+        board[1][5] = 'b' // f7, would be capturable by the newly crowned king
+
+        val moves = CheckersEngine.legalMoveNotations(board, true, "thai")
+        assertTrue(moves.contains("c6-e8"))
+        assertFalse(moves.contains("c6-e8-g6"))
+
+        val result = CheckersEngine.resultingBoardAfterMove(board, true, "thai", "c6-e8")
+        assertTrue(result != null)
+        assertTrue(result!![0][4] == 'W')
+        assertTrue(result[1][5] == 'b')
+    }
+
+    @Test
+    fun thaiDoesNotRequireChoosingTheLongestCapturePath() {
+        val board = emptyBoard(8)
+        board[5][0] = 'w' // a3
+        board[4][1] = 'b' // b4: one capture
+        board[5][7] = 'w' // h3
+        board[4][6] = 'b' // g4
+        board[2][4] = 'b' // e6: second capture after landing f5
+
+        val moves = CheckersEngine.legalMoveNotations(board, true, "thai")
+        assertTrue(moves.contains("a3-c5"))
+        assertTrue(moves.contains("h3-f5-d7"))
+    }
+
     private fun emptyBoard(size: Int) = Array(size) { CharArray(size) { '.' } }
 }

@@ -73,23 +73,11 @@ class EngineSettingsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textColor)
         })
-        page.addView(description("เลือกเกมและกติกาก่อน ส่วนการปรับแต่งอื่นอยู่ในหมวดด้านล่าง"))
+        page.addView(description("ปรับการวิเคราะห์และการแสดงผลสำหรับหมากฮอสไทย"))
 
         val gameCard = card().apply {
             addView(sectionTitle("เกมที่กำลังเล่น"))
-            val gameOptions = listOf(
-                "chess" to "หมากรุก",
-                "checkers" to "หมากฮอส"
-            )
-            val savedMode = GameRules.mode(prefs)
-            addSpinner(
-                this,
-                gameOptions.map { it.second },
-                gameOptions.indexOfFirst { it.first == savedMode }.coerceAtLeast(0)
-            ) { index ->
-                prefs.edit().putString(GameRules.KEY_GAME_MODE, gameOptions[index].first).apply()
-                refreshSections()
-            }
+            addView(description("หมากฮอสไทย • กระดาน 8×8 • ฝ่ายละ 8 ตัว"))
 
             chessRuleSection = LinearLayout(this@EngineSettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -97,7 +85,7 @@ class EngineSettingsActivity : Activity() {
             addView(chessRuleSection)
             addView(checkersRuleSectionPlaceholder())
 
-            addSectionTitle(chessRuleSection, "กติกาหมากรุก")
+            addSectionTitle(chessRuleSection, "กติกาอื่น")
             val chessVariant = GameRules.variantId(prefs, GameRules.MODE_CHESS)
             addSpinner(
                 chessRuleSection,
@@ -112,7 +100,7 @@ class EngineSettingsActivity : Activity() {
                 GameRules.chessVariants.first { it.id == chessVariant }.description
             )
 
-            addSectionTitle(checkersRuleSection, "กติกาหมากฮอส")
+            addSectionTitle(checkersRuleSection, "กติกาหมากฮอสไทย")
             val checkersVariant = GameRules.variantId(prefs, GameRules.MODE_CHECKERS)
             addSpinner(
                 checkersRuleSection,
@@ -126,7 +114,7 @@ class EngineSettingsActivity : Activity() {
                 checkersRuleSection,
                 GameRules.checkersVariants.first { it.id == checkersVariant }.description
             )
-            addView(option("ตรวจจับประเภทเกมและกติกาอัตโนมัติ", GameRules.KEY_AUTO_DETECT_GAME, false))
+
         }
         page.addView(gameCard, sectionParams())
 
@@ -174,7 +162,7 @@ class EngineSettingsActivity : Activity() {
         analysisSection.addView(sectionTitle("ฝั่งที่ฉันเล่น"))
         val sideOptions = listOf(
             "auto" to "อัตโนมัติ",
-            "white" to "ขาว",
+            "white" to "แดง",
             "black" to "ดำ"
         )
         val savedSide = prefs.getString("player_side", "auto")
@@ -186,7 +174,7 @@ class EngineSettingsActivity : Activity() {
             prefs.edit().putString("player_side", sideOptions[index].first).apply()
         }
         analysisSection.addView(sectionTitle("ตาที่ถึงคิวเดิน"))
-        val turnOptions = listOf("auto" to "อัตโนมัติ (เริ่มตามฝั่งที่เล่น)", "white" to "ฝ่ายขาว", "black" to "ฝ่ายดำ")
+        val turnOptions = listOf("auto" to "อัตโนมัติ (เริ่มตามฝั่งที่เล่น)", "white" to "ฝ่ายแดง", "black" to "ฝ่ายดำ")
         val savedTurn = prefs.getString("side_to_move", "auto")
         addSpinner(analysisSection, turnOptions.map { it.second }, turnOptions.indexOfFirst { it.first == savedTurn }.coerceAtLeast(0)) { index ->
             prefs.edit().putString("side_to_move", turnOptions[index].first).apply()
@@ -272,7 +260,7 @@ class EngineSettingsActivity : Activity() {
         ) return
 
         val mode = GameRules.mode(prefs)
-        chessRuleSection.visibility = if (mode == GameRules.MODE_CHESS) View.VISIBLE else View.GONE
+        chessRuleSection.visibility = View.GONE
         checkersRuleSection.visibility = if (mode == GameRules.MODE_CHECKERS) View.VISIBLE else View.GONE
         chessDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHESS).description
         checkersDescription.text = GameRules.selectedOption(prefs, GameRules.MODE_CHECKERS).description

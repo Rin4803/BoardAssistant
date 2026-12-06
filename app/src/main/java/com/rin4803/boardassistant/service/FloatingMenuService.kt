@@ -79,7 +79,7 @@ class FloatingMenuService : Service() {
         }
 
         bubble = TextView(this).apply {
-            text = "♞"
+            text = "●"
             textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -201,36 +201,14 @@ class FloatingMenuService : Service() {
         header.addView(actionButton("×") { removePanel() }.apply { contentDescription = "ปิดแผงเมนู" })
         box.addView(header)
 
-        val selectedMode = GameRules.mode(analysisPrefs)
-        val selectedRule = GameRules.selectedOption(analysisPrefs)
-        val autoDetect = GameRules.autoDetectEnabled(analysisPrefs)
         val gameLabel = TextView(this).apply {
-            text = if (autoDetect) {
-                "Auto detect • ค่าเริ่มต้น: ${GameRules.modeTitle(selectedMode)} / ${selectedRule.title}"
-            } else {
-                "${GameRules.modeTitle(selectedMode)} • ${selectedRule.title}"
-            }
+            text = "หมากฮอสไทย • กระดาน 8×8 • กติกาบังคับกิน"
             textSize = 12f
             setTextColor(0xFFCFC7F0.toInt())
             setPadding(2.dp(), 2.dp(), 2.dp(), 8.dp())
             maxLines = 2
         }
         box.addView(gameLabel)
-
-        val gameControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        gameControls.addView(
-            actionTile("เกม: ${GameRules.modeTitle(selectedMode)}", "สลับประเภทเกม") { cycleGameMode() },
-            weightedParams()
-        )
-        gameControls.addView(
-            actionTile("กติกา: ${quickRuleTitle()}", "เปลี่ยนกติกา") { cycleRule() },
-            weightedParams()
-        )
-        gameControls.addView(
-            actionTile("Auto: ${autoDetectTitle()}", "เปิดหรือปิดการตรวจจับเกมและกติกาอัตโนมัติ") { toggleAutoDetect() },
-            weightedParams()
-        )
-        box.addView(gameControls)
 
         val analysisControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         analysisControls.addView(
@@ -388,7 +366,7 @@ class FloatingMenuService : Service() {
     }
 
     private fun sideToMoveTitle(): String = when (analysisPrefs.getString("side_to_move", "auto")) {
-        "white" -> "ขาว/แดง"
+        "white" -> "แดง"
         "black" -> "ดำ"
         else -> "อัตโนมัติ"
     }
@@ -419,7 +397,7 @@ class FloatingMenuService : Service() {
     }
 
     private fun playerSideTitle(): String = when (analysisPrefs.getString("player_side", "auto")) {
-        "white" -> "ขาว/แดง"
+        "white" -> "แดง"
         "black" -> "ดำ"
         else -> "อัตโนมัติ"
     }
@@ -544,8 +522,7 @@ class FloatingMenuService : Service() {
         val rule = GameRules.selectedOption(analysisPrefs)
         val scanning = if (scanOn) "กำลังอ่านหน้าจอ" else "หยุดอ่านหน้าจอ"
         val depth = analysisPrefs.getInt("depth", 6)
-        val auto = if (GameRules.autoDetectEnabled(analysisPrefs)) "เปิด" else "ปิด"
-        return "$scanning\n${GameRules.modeTitle(gameMode)} • ${rule.title}\nAuto: $auto • ฝั่ง: ${playerSideTitle()} • ตา: ${sideToMoveTitle()} • Depth $depth"
+        return "$scanning\nหมากฮอสไทย • ${rule.title}\nฝั่ง: ${playerSideTitle()} • ตา: ${sideToMoveTitle()} • Depth $depth"
     }
 
     private fun updateStatus() {

@@ -141,7 +141,7 @@ object AccessibilityBoardReader {
             Regex("\\b(checker|draughts|crowned|man|dam)\\b").containsMatchIn(lowerAllText) ||
             Regex("\\bred\\s+(?:man|king|checker)\\b").containsMatchIn(lowerAllText)
 
-        val fenMatch = fenPattern.find(allText)
+        val fenMatch = if (gameMode.equals("checkers", ignoreCase = true)) null else fenPattern.find(allText)
         val parsedFen = fenMatch?.let { parseFen(it.groupValues) }
         if (parsedFen != null) {
             val cellBounds = collectSquareBounds(nodes)
@@ -170,11 +170,8 @@ object AccessibilityBoardReader {
         for (node in nodes) {
             val square = node.square ?: extractSquare(node.label + " " + node.viewId) ?: continue
             val lower = (node.label + " " + node.viewId).lowercase(Locale.ROOT)
-            val piece = if (preferDraughts) {
-                parseDraughtsPiece(lower) ?: parseChessPiece(lower)
-            } else {
-                parseChessPiece(lower) ?: parseDraughtsPiece(lower)
-            }
+            val piece = if (preferDraughts) parseDraughtsPiece(lower)
+                else parseChessPiece(lower) ?: parseDraughtsPiece(lower)
             val isEmpty = isEmptySquare(lower)
             if (piece == null && !isEmpty) continue
 
@@ -261,7 +258,7 @@ object AccessibilityBoardReader {
             squaresRead = required,
             flipped = boundsAndFlip.second,
             gameModeHint = if (isDraughts) "checkers" else "chess",
-            variantHint = detectVariantHint("$lowerAllText $lowerPackage", isDraughts, gridSize)
+            variantHint = if (isDraughts && gridSize == 8) "thai" else detectVariantHint("$lowerAllText $lowerPackage", isDraughts, gridSize)
         )
     }
 

@@ -109,7 +109,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         heading.addView(TextView(this).apply {
-            text = "♞"
+            text = "●"
             textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         titleColumn.addView(TextView(this).apply {
-            text = "ผู้ช่วยอ่านกระดานแบบออฟไลน์"
+            text = "ผู้ช่วยวิเคราะห์หมากฮอสไทยแบบออฟไลน์"
             textSize = 13f
             setTextColor(0xFFB8BECC.toInt())
         })
@@ -143,7 +143,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(5), 0, dp(3))
         }
         statusCard.addView(statusTitle)
-        statusSummary = bodyText("เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่")
+        statusSummary = bodyText("เริ่มอ่านเพื่อค้นหากระดานหมากฮอสไทยในแอปที่เปิดอยู่")
         statusCard.addView(statusSummary)
         startButton = actionButton("เริ่มอ่านกระดาน", true) { handleMainAction() }
         statusCard.addView(startButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
@@ -204,7 +204,7 @@ class MainActivity : Activity() {
         boardCard.addView(boardDetails)
         page.addView(boardCard, sectionParams())
 
-        val footer = bodyText("BoardAssistant อ่านหน้าจอและแสดงคำแนะนำเท่านั้น ไม่แตะหรือเดินหมากแทนผู้เล่น")
+        val footer = bodyText("BoardAssistant อ่านกระดานหมากฮอสไทยและแสดงคำแนะนำเท่านั้น ไม่แตะหรือเดินหมากแทนผู้เล่น")
         footer.gravity = Gravity.CENTER
         footer.textSize = 12f
         footer.setPadding(dp(8), dp(4), dp(8), dp(8))
@@ -233,7 +233,7 @@ class MainActivity : Activity() {
         }
 
         val mode = intent.getStringExtra("gameMode").orEmpty()
-        val gameTitle = if (mode == GameRules.MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
+        val gameTitle = "หมากฮอสไทย"
         val ruleLabel = intent.getStringExtra("ruleLabel").orEmpty()
         boardDetails.text = buildString {
             append(gameTitle)
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
     private fun refreshEngineAvailability() {
         if (!::engineStatus.isInitialized) return
         if (!GameRules.supportsCurrentAnalysis(analysisPrefs)) {
-            engineStatus.text = "ระบบวิเคราะห์พร้อมเมื่อเลือกหมากรุกสากล"
+            engineStatus.text = "ระบบวิเคราะห์หมากฮอสไทยพร้อมใช้งานแบบออฟไลน์"
             return
         }
         if (engineReady) { engineStatus.text = "ระบบวิเคราะห์พร้อมใช้งาน"; return }
@@ -365,9 +365,9 @@ class MainActivity : Activity() {
             !captureActive && !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
             captureActive && scanning -> "กำลังอ่านหน้าจอผ่าน Screen Capture"
             foregroundAppLabel != null && active && scanning -> "กำลังติดตาม ${foregroundAppLabel}"
-            active && scanning -> "เปิดแอปหมากรุกหรือหมากฮอสเพื่อค้นหากระดาน"
+            active && scanning -> "เปิดแอปหมากฮอสเพื่อค้นหากระดาน"
             active -> "การอ่านถูกพักไว้ แตะปุ่มด้านล่างเพื่ออ่านต่อ"
-            else -> "เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่"
+            else -> "เริ่มอ่านเพื่อค้นหากระดานหมากฮอสไทย"
         }
         startButton.text = when {
             !active -> "เริ่มอ่านกระดาน"
