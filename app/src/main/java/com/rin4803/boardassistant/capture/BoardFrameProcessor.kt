@@ -110,6 +110,13 @@ class BoardFrameProcessor(private val context: Context) {
 
             // Prefer a complete semantic position from Accessibility. Fall back to the
             // Chess.com pixel templates only when the active game does not expose one.
+            val accessibilityCheckers = accessibilityForGame?.takeIf {
+                gameMode == GameRules.MODE_CHECKERS &&
+                    it.gridSize == rule.boardSize &&
+                    it.board.size == rule.boardSize &&
+                    it.board.all { row -> row.size == rule.boardSize } &&
+                    it.board.all { row -> row.all { piece -> piece in setOf('.', 'w', 'W', 'b', 'B') } }
+            }
             val accessibilityChess = accessibilityForGame?.takeIf {
                 GameRules.supportsCurrentAnalysis(preferences) &&
                     it.gridSize == 8 && it.board.size == 8 && it.board.all { row -> row.size == 8 }
@@ -142,11 +149,19 @@ class BoardFrameProcessor(private val context: Context) {
                         rect.right.toInt(), rect.bottom.toInt()
                     )
             }
-            val pieces = pieceResult?.board?.joinToString("/") { String(it) }
+            val chessPieces = pieceResult?.board?.joinToString("/") { String(it) }
+            val pieces = (accessibilityCheckers?.board ?: pieceResult?.board)
+                ?.joinToString("/") { String(it) }
+            val piecesComplete = accessibilityCheckers != null ||
+                (pieceResult?.complete == true && accessibilityPosition != null)
+            val piecesConfidence = accessibilityCheckers?.confidence
+                ?: pieceResult?.confidence ?: 0f
+            val unknownSquares = if (accessibilityCheckers != null) 0
+                else pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize
             var fen = ""
 
             var positionValid = false
-            if (pieceResult?.complete == true && pieces != null) {
+            if (pieceResult?.complete == true && chessPieces != null) {
                 if (previousPieces == null) {
                     playerIsWhite = resolvePlayerSide(
                         pieceResult.board,
@@ -230,6 +245,8 @@ class BoardFrameProcessor(private val context: Context) {
             }
 
             val analysisStatus = when {
+                gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
+                    "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • ระบบวิเคราะห์ตาเดินหมากฮอสยังไม่พร้อม"
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
                 rect == null -> "กำลังค้นหากระดานหมากรุกสากล"
                 pieceResult == null -> "พบกระดานแล้ว • กำลังรอภาพนิ่งเพื่ออ่านตัวหมาก"
@@ -257,15 +274,26 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("fen", fen)
                     .putExtra("sideToMove", if (whiteToMove) "white" else "black")
                     .putExtra("playerSide", if (playerIsWhite) "white" else "black")
-                    .putExtra("piecesConfidence", pieceResult?.confidence ?: 0f)
-                    .putExtra("piecesComplete", pieceResult?.complete == true && positionValid)
-                    .putExtra("unknownSquares", pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize)
+                    .putExtra("piecesConfidence", piecesConfidence)
+                    .putExtra("piecesComplete", piecesComplete)
+                    .putExtra("unknownSquares", unknownSquares)
                     .putExtra("gameMode", gameMode)
                     .putExtra("ruleId", ruleId)
                     .putExtra("ruleLabel", rule.title)
-                    .putExtra("readerSource", if (accessibilityPosition != null) accessibilityChess?.source.orEmpty() else "screenshot-template")
-                    .putExtra("readerPackage", if (accessibilityPosition != null) accessibilityChess?.sourcePackage.orEmpty() else "")
-                    .putExtra("boardFlipped", accessibilityPosition != null && accessibilityChess?.flipped == true)
+                    .putExtra("readerSource", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.source
+                        accessibilityPosition != null -> accessibilityChess?.source.orEmpty()
+                        else -> "screenshot-template"
+                    })
+                    .putExtra("readerPackage", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.sourcePackage
+                        accessibilityPosition != null -> accessibilityChess?.sourcePackage.orEmpty()
+                        else -> ""
+                    })
+                    .putExtra("boardFlipped", when {
+                        accessibilityCheckers != null -> accessibilityCheckers.flipped == true
+                        else -> accessibilityPosition != null && accessibilityChess?.flipped == true
+                    })
                     .putExtra("analysisStatus", analysisStatus)
             )
         } finally {

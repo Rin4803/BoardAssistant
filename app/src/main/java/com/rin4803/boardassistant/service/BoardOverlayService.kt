@@ -175,10 +175,10 @@ class BoardOverlayService : Service() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             drawBoardGrid(canvas)
-            if (piecesComplete && boardSize == 8 && gameMode != "checkers" &&
+            if (piecesComplete && boardSize in 8..10 &&
                 context.getSharedPreferences("floating_menu", MODE_PRIVATE).getBoolean("pieces_on", true)
             ) {
-                drawPieces(canvas)
+                if (gameMode == "checkers") drawCheckersPieces(canvas) else if (boardSize == 8) drawChessPieces(canvas)
             }
 
             val arrowsEnabled = context.getSharedPreferences("floating_menu", MODE_PRIVATE)
@@ -204,7 +204,7 @@ class BoardOverlayService : Service() {
             }
         }
 
-        private fun drawPieces(canvas: Canvas) {
+        private fun drawChessPieces(canvas: Canvas) {
             val rows = pieces.split("/")
             if (rows.size != 8 || rows.any { it.length != 8 }) return
             paint.style = Paint.Style.FILL
@@ -230,6 +230,47 @@ class BoardOverlayService : Service() {
             }
             paint.clearShadowLayer()
             paint.textAlign = Paint.Align.LEFT
+        }
+
+
+        private fun drawCheckersPieces(canvas: Canvas) {
+            val rows = pieces.split("/")
+            if (rows.size != boardSize || rows.any { it.length != boardSize }) return
+            val cell = minOf(boardRect.width(), boardRect.height()) / boardSize.toFloat()
+            val radius = cell * 0.32f
+            paint.setShadowLayer(3.dp(), 1.dp(), 2.dp(), Color.BLACK)
+
+            for (row in 0 until boardSize) for (col in 0 until boardSize) {
+                val piece = rows[row][col]
+                if (piece !in "wWbB") continue
+                val displayCol = if (boardFlipped) boardSize - 1 - col else col
+                val displayRow = if (boardFlipped) boardSize - 1 - row else row
+                val cx = boardRect.left + cell * (displayCol + 0.5f)
+                val cy = boardRect.top + cell * (displayRow + 0.5f)
+
+                paint.style = Paint.Style.FILL
+                paint.color = if (piece.isUpperCase()) 0xFFE85B61.toInt() else 0xFF20232D.toInt()
+                canvas.drawCircle(cx, cy, radius, paint)
+
+                paint.clearShadowLayer()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.dp()
+                paint.color = if (piece.isUpperCase()) 0xFFFFC2C4.toInt() else 0xFFB7C0D2.toInt()
+                canvas.drawCircle(cx, cy, radius, paint)
+
+                if (piece.isUpperCase()) {
+                    paint.style = Paint.Style.FILL
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = cell * 0.42f
+                    paint.typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+                    paint.color = 0xFFFFE39A.toInt()
+                    val crown = "♛"
+                    val baseline = cy - (paint.ascent() + paint.descent()) / 2f
+                    canvas.drawText(crown, cx, baseline, paint)
+                }
+                paint.textAlign = Paint.Align.LEFT
+            }
+            paint.clearShadowLayer()
         }
 
         private fun drawStatus(canvas: Canvas) {
