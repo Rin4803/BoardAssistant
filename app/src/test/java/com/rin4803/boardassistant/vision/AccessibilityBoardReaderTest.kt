@@ -159,7 +159,7 @@ class AccessibilityBoardReaderTest {
         val nodes = (0 until 64).map { index ->
             val square = ('a'.code + index % 8).toChar().toString() + (8 - index / 8)
             AccessibilityBoardReader.NodeData(
-                label = if (index == 0) "Square $square white king" else "Square $square empty",
+                label = if (index == 0) "Square $square white queen" else "Square $square empty",
                 viewId = "board_square_$square",
                 square = square,
                 squareBounds = null,

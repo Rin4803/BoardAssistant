@@ -258,7 +258,8 @@ object AccessibilityBoardReader {
             squaresRead = required,
             flipped = boundsAndFlip.second,
             gameModeHint = if (isDraughts) "checkers" else "chess",
-            variantHint = if (isDraughts && gridSize == 8) "thai" else detectVariantHint("$lowerAllText $lowerPackage", isDraughts, gridSize)
+            variantHint = detectVariantHint("$lowerAllText $lowerPackage", isDraughts, gridSize)
+                ?: if (isDraughts && gridSize == 8) "thai" else null
         )
     }
 

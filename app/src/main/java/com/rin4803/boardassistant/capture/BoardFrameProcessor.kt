@@ -141,7 +141,8 @@ class BoardFrameProcessor(private val context: Context) {
                     it.gridSize == rule.boardSize &&
                     it.board.size == rule.boardSize &&
                     it.board.all { row -> row.size == rule.boardSize } &&
-                    CheckersEngine.isValidPosition(it.board, ruleId)
+                    CheckersEngine.isValidPosition(it.board, ruleId) &&
+                    (it.variantHint == null || it.variantHint == GameRules.CHECKERS_THAI)
             }
             val accessibilityChess = accessibilityForGame?.takeIf {
                 GameRules.supportsCurrentAnalysis(preferences) &&
