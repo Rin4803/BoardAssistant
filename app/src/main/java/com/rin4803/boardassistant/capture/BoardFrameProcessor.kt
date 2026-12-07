@@ -221,15 +221,15 @@ class BoardFrameProcessor(private val context: Context) {
             val imageCheckersPosition = checkersImageResult?.takeIf {
                 it.complete && CheckersEngine.isValidPosition(it.board, ruleId)
             }
-            val checkersPosition = accessibilityCheckers ?: imageCheckersPosition
+            val checkersBoard = accessibilityCheckers?.board ?: imageCheckersPosition?.board
 
             val chessPieces = pieceResult?.board?.joinToString("/") { String(it) }
-            val pieces = (checkersPosition?.board ?: checkersImageResult?.board ?: pieceResult?.board)
+            val pieces = (checkersBoard ?: checkersImageResult?.board ?: pieceResult?.board)
                 ?.joinToString("/") { String(it) }
             val piecesConfidence = accessibilityCheckers?.confidence
                 ?: checkersImageResult?.confidence ?: pieceResult?.confidence ?: 0f
             val unknownSquares = when {
-                checkersPosition != null -> 0
+                checkersBoard != null -> 0
                 checkersImageResult != null -> checkersImageResult.unknownSquares
                 else -> pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize
             }
@@ -323,9 +323,9 @@ class BoardFrameProcessor(private val context: Context) {
                 lastFen = null
             }
 
-            val piecesComplete = checkersPosition != null ||
+            val piecesComplete = checkersBoard != null ||
                 (pieceResult?.complete == true && positionValid)
-            val checkersPlayerRed = checkersPosition?.let { position ->
+            val checkersPlayerRed = checkersBoard?.let { position ->
                 if (accessibilityCheckers != null) {
                     when (preferences.getString("player_side", "auto")) {
                         "white" -> true
@@ -333,18 +333,18 @@ class BoardFrameProcessor(private val context: Context) {
                         else -> accessibilityCheckers.flipped?.not() ?: true
                     }
                 } else {
-                    resolveCheckersPlayerSide(position.board, preferences)
+                    resolveCheckersPlayerSide(position, preferences)
                 }
             }
             if (checkersPlayerRed != null) playerIsWhite = checkersPlayerRed
-            val checkersRedToMove = checkersPosition?.let {
+            val checkersRedToMove = checkersBoard?.let {
                 accessibilityCheckers?.whiteToMove
                     ?: resolveSideToMove(preferences, checkersPlayerRed ?: true)
             }
-            val checkersPositionKey = if (checkersPosition != null) {
+            val checkersPositionKey = if (checkersBoard != null) {
                 "checkers:$ruleId:$checkersRedToMove:${pieces.orEmpty()}"
             } else ""
-            if (checkersPosition != null && rect != null &&
+            if (checkersBoard != null && rect != null &&
                 checkersPositionKey.isNotBlank() && checkersPositionKey != lastCheckersKey
             ) {
                 lastCheckersKey = checkersPositionKey
@@ -352,7 +352,7 @@ class BoardFrameProcessor(private val context: Context) {
                 val onlyOurSide = preferences.getBoolean("our_side_only", true)
                 val requestSequence = ++analysisSequence
                 if (!onlyOurSide || checkersRedToMove == playerRed) {
-                    val boardCopy = checkersPosition.board.map { it.copyOf() }.toTypedArray()
+                    val boardCopy = checkersBoard.map { it.copyOf() }.toTypedArray()
                     val boardRect = RectF(rect)
                     executor.execute {
                         val lines = runCatching {
@@ -387,13 +387,13 @@ class BoardFrameProcessor(private val context: Context) {
                         }
                     }
                 }
-            } else if (checkersPosition == null || rect == null) {
+            } else if (checkersBoard == null || rect == null) {
                 if (accessibilityCheckers != null && rect == null) analysisSequence++
                 lastCheckersKey = null
             }
 
             val analysisStatus = when {
-                gameMode == GameRules.MODE_CHECKERS && checkersPosition != null ->
+                gameMode == GameRules.MODE_CHECKERS && checkersBoard != null ->
                     if (rect == null) {
                         "อ่านหมากฮอสครบแล้ว แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
                     } else if (accessibilityCheckers != null) {
@@ -434,7 +434,7 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
                     .putExtra("pieces", pieces ?: "")
                     .putExtra("fen", fen)
-                    .putExtra("positionKey", if (checkersPosition != null) checkersPositionKey else fen)
+                    .putExtra("positionKey", if (checkersBoard != null) checkersPositionKey else fen)
                     .putExtra("sideToMove", if (accessibilityCheckers != null) {
                         if (checkersRedToMove == true) "red" else "black"
                     } else if (whiteToMove) "white" else "black")
