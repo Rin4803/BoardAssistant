@@ -101,15 +101,30 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     }
 
     private fun loadModel(context: Context): ByteBuffer {
-        val file = File(context.codeCacheDir, MODEL_FILE_NAME)
-        if (!file.exists() || file.length() != EXPECTED_MODEL_BYTES) {
-            GZIPInputStream(context.assets.open(MODEL_ASSET)).use { source ->
-                file.outputStream().use { target -> source.copyTo(target) }
+        val compressed = File(context.codeCacheDir, COMPRESSED_FILE_NAME)
+        if (!compressed.exists() || compressed.length() != EXPECTED_COMPRESSED_BYTES) {
+            compressed.outputStream().use { target ->
+                for (part in 0 until MODEL_PART_COUNT) {
+                    val name = MODEL_PART_PREFIX + part.toString().padStart(2, '0')
+                    context.assets.open(name).use { source -> source.copyTo(target) }
+                }
             }
         }
-        require(file.length() == EXPECTED_MODEL_BYTES) { "Thai checkers model has an unexpected size" }
-        return FileInputStream(file).use { stream ->
-            stream.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, file.length())
+        require(compressed.length() == EXPECTED_COMPRESSED_BYTES) {
+            "Thai checkers model archive is incomplete"
+        }
+
+        val model = File(context.codeCacheDir, MODEL_FILE_NAME)
+        if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
+            GZIPInputStream(compressed.inputStream()).use { source ->
+                model.outputStream().use { target -> source.copyTo(target) }
+            }
+        }
+        require(model.length() == EXPECTED_MODEL_BYTES) {
+            "Thai checkers model has an unexpected size"
+        }
+        return FileInputStream(model).use { stream ->
+            stream.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, model.length())
                 .order(ByteOrder.nativeOrder())
         }
     }
@@ -117,7 +132,10 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     override fun close() = interpreter.close()
 
     companion object {
-        private const val MODEL_ASSET = "boardmodel/draughts/square.tflite.gz"
+        private const val MODEL_PART_PREFIX = "boardmodel/draughts/square.tflite.gz.part"
+        private const val MODEL_PART_COUNT = 14
+        private const val EXPECTED_COMPRESSED_BYTES = 164190L
+        private const val COMPRESSED_FILE_NAME = "thai-checkers-square.tflite.gz"
         private const val MODEL_FILE_NAME = "thai-checkers-square.tflite"
         private const val EXPECTED_MODEL_BYTES = 181108L
         private const val MIN_SQUARE_CONFIDENCE = 0.58f
