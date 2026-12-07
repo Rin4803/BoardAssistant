@@ -12,6 +12,7 @@ import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import com.rin4803.boardassistant.vision.AutoBoardDetector
 import com.rin4803.boardassistant.vision.BoardAnalyzer
 import com.rin4803.boardassistant.vision.ChessComPieceRecognizer
+import com.rin4803.boardassistant.vision.ThaiCheckersPieceRecognizer
 import java.util.concurrent.Executors
 
 /** Shared frame pipeline used by Accessibility screenshots and MediaProjection fallback. */
@@ -29,6 +30,10 @@ class BoardFrameProcessor(private val context: Context) {
     private var lastFen: String? = null
     private var lastRuleToken: String? = null
     private var lastCheckersKey: String? = null
+    private var checkersRecognizer: ThaiCheckersPieceRecognizer? = null
+    private var lastCheckersImageSignature: Long? = null
+    private var lastCheckersImageResult: ThaiCheckersPieceRecognizer.Result? = null
+    private var checkersModelError: String? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var engine: EngineManager? = null
     @Volatile private var analysisSequence = 0L
@@ -76,6 +81,9 @@ class BoardFrameProcessor(private val context: Context) {
                 previousPieces = null
                 lastFen = null
                 lastCheckersKey = null
+                lastCheckersImageSignature = null
+                lastCheckersImageResult = null
+                checkersModelError = null
                 analysisSequence++
                 whiteToMove = true
                 lastRuleToken = ruleToken
@@ -176,13 +184,55 @@ class BoardFrameProcessor(private val context: Context) {
                         rect.right.toInt(), rect.bottom.toInt()
                     )
             }
+            val checkersImageResult = if (
+                gameMode == GameRules.MODE_CHECKERS &&
+                accessibilityCheckers == null &&
+                rect != null && detectedGrid == 8 && stableFrames >= 3
+            ) {
+                val frameSignature = signature
+                if (frameSignature != null &&
+                    frameSignature == lastCheckersImageSignature &&
+                    lastCheckersImageResult != null
+                ) {
+                    lastCheckersImageResult
+                } else {
+                    val result = runCatching {
+                        (checkersRecognizer
+                            ?: ThaiCheckersPieceRecognizer(context).also { checkersRecognizer = it }
+                        ).recognize(
+                            frame,
+                            rect.left.toInt(), rect.top.toInt(),
+                            rect.right.toInt(), rect.bottom.toInt()
+                        )
+                    }.onFailure { checkersModelError = it.message ?: it.javaClass.simpleName }
+                        .getOrNull()
+                    if (result != null) checkersModelError = null
+                    lastCheckersImageSignature = frameSignature
+                    lastCheckersImageResult = result
+                    result
+                }
+            } else {
+                if (signature != lastCheckersImageSignature) {
+                    lastCheckersImageSignature = null
+                    lastCheckersImageResult = null
+                }
+                null
+            }
+            val imageCheckersPosition = checkersImageResult?.takeIf {
+                it.complete && CheckersEngine.isValidPosition(it.board, ruleId)
+            }
+            val checkersPosition = accessibilityCheckers ?: imageCheckersPosition
+
             val chessPieces = pieceResult?.board?.joinToString("/") { String(it) }
-            val pieces = (accessibilityCheckers?.board ?: pieceResult?.board)
+            val pieces = (checkersPosition?.board ?: checkersImageResult?.board ?: pieceResult?.board)
                 ?.joinToString("/") { String(it) }
             val piecesConfidence = accessibilityCheckers?.confidence
-                ?: pieceResult?.confidence ?: 0f
-            val unknownSquares = if (accessibilityCheckers != null) 0
-                else pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize
+                ?: checkersImageResult?.confidence ?: pieceResult?.confidence ?: 0f
+            val unknownSquares = when {
+                checkersPosition != null -> 0
+                checkersImageResult != null -> checkersImageResult.unknownSquares
+                else -> pieceResult?.unknownSquares ?: rule.boardSize * rule.boardSize
+            }
             var fen = ""
 
             var positionValid = false
@@ -273,23 +323,28 @@ class BoardFrameProcessor(private val context: Context) {
                 lastFen = null
             }
 
-            val piecesComplete = accessibilityCheckers != null ||
+            val piecesComplete = checkersPosition != null ||
                 (pieceResult?.complete == true && positionValid)
-            val checkersPlayerRed = accessibilityCheckers?.let { reading ->
-                when (preferences.getString("player_side", "auto")) {
-                    "white" -> true
-                    "black" -> false
-                    else -> reading.flipped?.not() ?: true
+            val checkersPlayerRed = checkersPosition?.let { position ->
+                if (accessibilityCheckers != null) {
+                    when (preferences.getString("player_side", "auto")) {
+                        "white" -> true
+                        "black" -> false
+                        else -> accessibilityCheckers.flipped?.not() ?: true
+                    }
+                } else {
+                    resolveCheckersPlayerSide(position.board, preferences)
                 }
             }
             if (checkersPlayerRed != null) playerIsWhite = checkersPlayerRed
-            val checkersRedToMove = accessibilityCheckers?.let { reading ->
-                reading.whiteToMove ?: resolveSideToMove(preferences, checkersPlayerRed ?: true)
+            val checkersRedToMove = checkersPosition?.let {
+                accessibilityCheckers?.whiteToMove
+                    ?: resolveSideToMove(preferences, checkersPlayerRed ?: true)
             }
-            val checkersPositionKey = if (accessibilityCheckers != null) {
+            val checkersPositionKey = if (checkersPosition != null) {
                 "checkers:$ruleId:$checkersRedToMove:${pieces.orEmpty()}"
             } else ""
-            if (accessibilityCheckers != null && rect != null &&
+            if (checkersPosition != null && rect != null &&
                 checkersPositionKey.isNotBlank() && checkersPositionKey != lastCheckersKey
             ) {
                 lastCheckersKey = checkersPositionKey
@@ -297,7 +352,7 @@ class BoardFrameProcessor(private val context: Context) {
                 val onlyOurSide = preferences.getBoolean("our_side_only", true)
                 val requestSequence = ++analysisSequence
                 if (!onlyOurSide || checkersRedToMove == playerRed) {
-                    val boardCopy = accessibilityCheckers.board.map { it.copyOf() }.toTypedArray()
+                    val boardCopy = checkersPosition.board.map { it.copyOf() }.toTypedArray()
                     val boardRect = RectF(rect)
                     executor.execute {
                         val lines = runCatching {
@@ -327,23 +382,31 @@ class BoardFrameProcessor(private val context: Context) {
                                     .putExtra("top", boardRect.top)
                                     .putExtra("right", boardRect.right)
                                     .putExtra("bottom", boardRect.bottom)
-                                    .putExtra("boardFlipped", accessibilityCheckers.flipped == true)
+                                    .putExtra("boardFlipped", accessibilityCheckers?.flipped == true)
                             )
                         }
                     }
                 }
-            } else if (accessibilityCheckers == null || rect == null) {
+            } else if (checkersPosition == null || rect == null) {
                 if (accessibilityCheckers != null && rect == null) analysisSequence++
                 lastCheckersKey = null
             }
 
             val analysisStatus = when {
-                gameMode == GameRules.MODE_CHECKERS && accessibilityCheckers != null ->
+                gameMode == GameRules.MODE_CHECKERS && checkersPosition != null ->
                     if (rect == null) {
-                        "อ่านหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
+                        "อ่านหมากฮอสครบแล้ว แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ"
+                    } else if (accessibilityCheckers != null) {
+                        "อ่านหมากฮอสจาก Accessibility ครบ 64 ช่อง • กำลังวิเคราะห์ตาเดิน"
                     } else {
-                        "อ่านตัวหมากหมากฮอสจาก Accessibility ครบ ${rule.boardSize * rule.boardSize} ช่อง • กำลังวิเคราะห์ตาเดิน"
+                        "อ่านหมากฮอสจากโมเดลภาพครบ 64 ช่อง • กำลังวิเคราะห์ตาเดิน"
                     }
+                gameMode == GameRules.MODE_CHECKERS && checkersModelError != null ->
+                    "โหลดโมเดลอ่านภาพหมากฮอสไม่สำเร็จ: $checkersModelError"
+                gameMode == GameRules.MODE_CHECKERS && checkersImageResult != null && !checkersImageResult.complete ->
+                    "อ่านภาพหมากฮอสได้บางส่วน • ยังไม่มั่นใจ ${checkersImageResult.unknownSquares}/64 ช่อง"
+                gameMode == GameRules.MODE_CHECKERS && rect == null ->
+                    "กำลังค้นหากระดานหมากฮอสไทย 8×8"
                 !GameRules.supportsCurrentAnalysis(preferences) -> GameRules.analysisAvailability(preferences)
                 accessibilityPosition != null && rect == null ->
                     "อ่านตำแหน่งหมากจาก Accessibility ได้ครบ แต่ยังหาพิกัดกระดานบนหน้าจอไม่พบ จึงยังวาดลูกศรไม่ได้"
@@ -371,7 +434,7 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("grid", boardResult?.cells?.flatten()?.joinToString(",") ?: "ยังไม่พบกระดาน")
                     .putExtra("pieces", pieces ?: "")
                     .putExtra("fen", fen)
-                    .putExtra("positionKey", if (accessibilityCheckers != null) checkersPositionKey else fen)
+                    .putExtra("positionKey", if (checkersPosition != null) checkersPositionKey else fen)
                     .putExtra("sideToMove", if (accessibilityCheckers != null) {
                         if (checkersRedToMove == true) "red" else "black"
                     } else if (whiteToMove) "white" else "black")
@@ -384,6 +447,7 @@ class BoardFrameProcessor(private val context: Context) {
                     .putExtra("ruleLabel", rule.title)
                     .putExtra("readerSource", when {
                         accessibilityCheckers != null -> accessibilityCheckers.source
+                        imageCheckersPosition != null -> "tflite-square-model"
                         accessibilityPosition != null -> accessibilityChess?.source.orEmpty()
                         else -> "screenshot-template"
                     })
@@ -449,6 +513,23 @@ class BoardFrameProcessor(private val context: Context) {
         return if (white + black > 0) white >= black else true
     }
 
+    private fun resolveCheckersPlayerSide(
+        board: Array<CharArray>,
+        preferences: android.content.SharedPreferences
+    ): Boolean {
+        when (preferences.getString("player_side", "auto")) {
+            "white", "red" -> return true
+            "black" -> return false
+        }
+        var redAtBottom = 0
+        var blackAtBottom = 0
+        for (row in 6..7) for (piece in board[row]) {
+            if (piece == 'w' || piece == 'W') redAtBottom++
+            if (piece == 'b' || piece == 'B') blackAtBottom++
+        }
+        return redAtBottom >= blackAtBottom
+    }
+
     private fun signature(bitmap: Bitmap, rect: RectF, grid: Int): Long {
         var hash = 1125899906842597L
         val l = rect.left.toInt().coerceIn(0, bitmap.width - 1)
@@ -472,6 +553,8 @@ class BoardFrameProcessor(private val context: Context) {
         analysisSequence++
         executor.shutdownNow()
         engine?.close()
+        checkersRecognizer?.close()
+        checkersRecognizer = null
     }
 
     companion object {
