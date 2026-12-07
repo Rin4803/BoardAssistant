@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.GZIPInputStream
 
 /**
  * Thai-draughts square classifier. Input is 32x32 RGB normalized to [0,1],
@@ -102,7 +103,7 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     private fun loadModel(context: Context): ByteBuffer {
         val file = File(context.codeCacheDir, MODEL_FILE_NAME)
         if (!file.exists() || file.length() != EXPECTED_MODEL_BYTES) {
-            context.assets.open(MODEL_ASSET).use { source ->
+            GZIPInputStream(context.assets.open(MODEL_ASSET)).use { source ->
                 file.outputStream().use { target -> source.copyTo(target) }
             }
         }
@@ -116,7 +117,7 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     override fun close() = interpreter.close()
 
     companion object {
-        private const val MODEL_ASSET = "boardmodel/draughts/square.tflite"
+        private const val MODEL_ASSET = "boardmodel/draughts/square.tflite.gz"
         private const val MODEL_FILE_NAME = "thai-checkers-square.tflite"
         private const val EXPECTED_MODEL_BYTES = 181108L
         private const val MIN_SQUARE_CONFIDENCE = 0.58f

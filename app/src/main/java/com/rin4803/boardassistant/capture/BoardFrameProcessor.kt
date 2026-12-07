@@ -120,7 +120,7 @@ class BoardFrameProcessor(private val context: Context) {
             previousPieces = pieces
             val redForward = inferRedForward(board)
             val analysisRedToMove = redToMove
-            val positionKey = pieces + "/" + if (analysisRedToMove) "red" else "black" + "/" + redForward
+            val positionKey = pieces + "/" + (if (analysisRedToMove) "red" else "black") + "/" + redForward
             if (positionKey != lastAnalysisKey) {
                 lastAnalysisKey = positionKey
                 val requestSequence = ++analysisSequence
