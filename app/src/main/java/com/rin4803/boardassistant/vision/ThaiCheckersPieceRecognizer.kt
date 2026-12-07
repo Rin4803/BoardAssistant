@@ -101,22 +101,9 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     }
 
     private fun loadModel(context: Context): ByteBuffer {
-        val compressed = File(context.codeCacheDir, COMPRESSED_FILE_NAME)
-        if (!compressed.exists() || compressed.length() != EXPECTED_COMPRESSED_BYTES) {
-            compressed.outputStream().use { target ->
-                for (part in 0 until MODEL_PART_COUNT) {
-                    val name = MODEL_PART_PREFIX + part.toString().padStart(2, '0')
-                    context.assets.open(name).use { source -> source.copyTo(target) }
-                }
-            }
-        }
-        require(compressed.length() == EXPECTED_COMPRESSED_BYTES) {
-            "Thai checkers model archive is incomplete"
-        }
-
         val model = File(context.codeCacheDir, MODEL_FILE_NAME)
         if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
-            GZIPInputStream(compressed.inputStream()).use { source ->
+            GZIPInputStream(context.assets.open(MODEL_ASSET)).use { source ->
                 model.outputStream().use { target -> source.copyTo(target) }
             }
         }
@@ -132,10 +119,7 @@ class ThaiCheckersPieceRecognizer(context: Context) : AutoCloseable {
     override fun close() = interpreter.close()
 
     companion object {
-        private const val MODEL_PART_PREFIX = "boardmodel/draughts/square.tflite.gz.part"
-        private const val MODEL_PART_COUNT = 14
-        private const val EXPECTED_COMPRESSED_BYTES = 164190L
-        private const val COMPRESSED_FILE_NAME = "thai-checkers-square.tflite.gz"
+        private const val MODEL_ASSET = "boardmodel/draughts/square.tflite.gz"
         private const val MODEL_FILE_NAME = "thai-checkers-square.tflite"
         private const val EXPECTED_MODEL_BYTES = 181108L
         private const val MIN_SQUARE_CONFIDENCE = 0.58f
