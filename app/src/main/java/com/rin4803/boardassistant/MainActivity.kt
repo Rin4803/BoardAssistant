@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         }
 
         val mode = intent.getStringExtra("gameMode").orEmpty()
-        val gameTitle = if (mode == GameRules.MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
+        val gameTitle = "หมากฮอสไทย"
         val ruleLabel = intent.getStringExtra("ruleLabel").orEmpty()
         boardDetails.text = buildString {
             append(gameTitle)
@@ -255,23 +255,8 @@ class MainActivity : Activity() {
 
     private fun refreshEngineAvailability() {
         if (!::engineStatus.isInitialized) return
-        if (!GameRules.supportsCurrentAnalysis(analysisPrefs)) {
-            engineStatus.text = "ระบบวิเคราะห์พร้อมเมื่อเลือกหมากรุกสากล"
-            return
-        }
-        if (engineReady) { engineStatus.text = "ระบบวิเคราะห์พร้อมใช้งาน"; return }
-        if (engineInstallStarted) { engineStatus.text = "กำลังเตรียมระบบวิเคราะห์…"; return }
-        engineInstallStarted = true
-        engineStatus.text = "กำลังเตรียมระบบวิเคราะห์…"
-        Thread {
-            val installed = runCatching { EnginePack.installStockfish(applicationContext) }.getOrNull()
-            engineReady = installed != null
-            runOnUiThread {
-                if (!isFinishing && ::engineStatus.isInitialized && GameRules.supportsCurrentAnalysis(analysisPrefs)) {
-                    engineStatus.text = if (engineReady) "ระบบวิเคราะห์พร้อมใช้งาน" else "เตรียมระบบวิเคราะห์ไม่สำเร็จ • ตรวจสอบพื้นที่ว่าง"
-                }
-            }
-        }.apply { name = "BoardAssistantEngineSetup"; isDaemon = true }.start()
+        engineReady = true
+        engineStatus.text = "โมเดลอ่านและระบบวิเคราะห์หมากฮอสไทยพร้อมใช้งาน"
     }
     private fun handleMainAction() {
         val active = floatingPrefs.getBoolean("assistant_active", false) || floatingPrefs.getBoolean("capture_active", false)
@@ -351,7 +336,7 @@ class MainActivity : Activity() {
             !captureActive && !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
             captureActive && scanning -> "กำลังอ่านหน้าจอผ่าน Screen Capture"
             foregroundAppLabel != null && active && scanning -> "กำลังติดตาม ${foregroundAppLabel}"
-            active && scanning -> "เปิดแอปหมากรุกหรือหมากฮอสเพื่อค้นหากระดาน"
+            active && scanning -> "เปิดเกมหมากฮอสไทยเพื่อค้นหากระดาน"
             active -> "การอ่านถูกพักไว้ แตะปุ่มด้านล่างเพื่ออ่านต่อ"
             else -> "เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่"
         }

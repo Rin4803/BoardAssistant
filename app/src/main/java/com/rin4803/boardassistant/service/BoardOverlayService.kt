@@ -109,7 +109,7 @@ class BoardOverlayService : Service() {
         private var analysisRect = RectF()
         private var boardSize = 8
         private var label = "กำลังค้นหากระดานอัตโนมัติ"
-        private var gameMode = "chess"
+        private var gameMode = "checkers"
         private var pieces = ""
         private var piecesComplete = false
         private var moves: List<String> = emptyList()
@@ -164,23 +164,28 @@ class BoardOverlayService : Service() {
             } else {
                 RectF()
             }
-            moves = newMoves.filter { it.length >= 4 && it[0] in 'a'..'j' && it[1] in '1'..'9' }
+            moves = newMoves.filter { move ->
+                move.length >= 4 && move.length % 2 == 0 &&
+                    (0 until move.length step 2).all { p ->
+                        move[p] in 'a'..'h' && move[p + 1] in '1'..'8'
+                    }
+            }
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             drawBoardGrid(canvas)
-            if (piecesComplete && boardSize == 8 && gameMode != "checkers" &&
+            if (piecesComplete && boardSize == 8 &&
                 context.getSharedPreferences("floating_menu", MODE_PRIVATE).getBoolean("pieces_on", true)
             ) {
-                drawPieces(canvas)
+                if (gameMode == "checkers") drawCheckersPieces(canvas) else drawPieces(canvas)
             }
 
             val arrowsEnabled = context.getSharedPreferences("floating_menu", MODE_PRIVATE)
                 .getBoolean("arrows_on", true)
             val arrowBoard = if (!analysisRect.isEmpty) analysisRect else boardRect
-            if (arrowsEnabled && gameMode != "checkers" && !arrowBoard.isEmpty) {
+            if (arrowsEnabled && !arrowBoard.isEmpty) {
                 drawArrows(canvas, arrowBoard)
             }
             drawStatus(canvas)
@@ -198,6 +203,39 @@ class BoardOverlayService : Service() {
                 canvas.drawLine(x, boardRect.top, x, boardRect.bottom, paint)
                 canvas.drawLine(boardRect.left, y, boardRect.right, y, paint)
             }
+        }
+
+        private fun drawCheckersPieces(canvas: Canvas) {
+            val rows = pieces.split("/")
+            if (rows.size != 8 || rows.any { it.length != 8 }) return
+            val cellWidth = boardRect.width() / 8f
+            val cellHeight = boardRect.height() / 8f
+            for (row in 0 until 8) for (col in 0 until 8) {
+                val piece = rows[row][col]
+                if (piece == '.') continue
+                val cx = boardRect.left + (col + 0.5f) * cellWidth
+                val cy = boardRect.top + (row + 0.5f) * cellHeight
+                val radius = minOf(cellWidth, cellHeight) * 0.34f
+                paint.style = Paint.Style.FILL
+                paint.color = if (piece == 'r' || piece == 'R') 0xFFE5443D.toInt() else 0xFF24242D.toInt()
+                paint.setShadowLayer(4.dp(), 1.dp(), 2.dp(), Color.BLACK)
+                canvas.drawCircle(cx, cy, radius, paint)
+                paint.clearShadowLayer()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.dp()
+                paint.color = if (piece == 'r' || piece == 'R') 0xFFFFB0A8.toInt() else 0xFFB8B8C2.toInt()
+                canvas.drawCircle(cx, cy, radius * 0.82f, paint)
+                if (piece == 'R' || piece == 'B') {
+                    paint.style = Paint.Style.FILL
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = radius * 1.15f
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.color = 0xFFFFD76A.toInt()
+                    canvas.drawText("♛", cx, cy - (paint.ascent() + paint.descent()) / 2f, paint)
+                }
+            }
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.LEFT
         }
 
         private fun drawPieces(canvas: Canvas) {
@@ -253,34 +291,37 @@ class BoardOverlayService : Service() {
 
         private fun drawArrows(canvas: Canvas, board: RectF) {
             for ((index, move) in moves.take(3).withIndex()) {
-                val from = squarePoint(board, move.substring(0, 2))
-                val to = squarePoint(board, move.substring(2, 4))
-                paint.color = if (index == 0) 0xEE20A5F8.toInt() else 0xDD7CC8FF.toInt()
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = (if (index == 0) 8 else 5).dp()
-                paint.strokeCap = Paint.Cap.ROUND
-                paint.strokeJoin = Paint.Join.ROUND
-                canvas.drawLine(from.first, from.second, to.first, to.second, paint)
+                val squares = move.chunked(2)
+                for (segment in 0 until squares.lastIndex) {
+                    val from = squarePoint(board, squares[segment])
+                    val to = squarePoint(board, squares[segment + 1])
+                    paint.color = if (index == 0) 0xEE20A5F8.toInt() else 0xDD7CC8FF.toInt()
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (if (index == 0) 8 else 5).dp()
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.strokeJoin = Paint.Join.ROUND
+                    canvas.drawLine(from.first, from.second, to.first, to.second, paint)
 
-                val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
-                val size = 18.dp().toDouble()
-                val left = Pair(
-                    to.first.toDouble() - size * cos(angle - .5),
-                    to.second.toDouble() - size * sin(angle - .5)
-                )
-                val right = Pair(
-                    to.first.toDouble() - size * cos(angle + .5),
-                    to.second.toDouble() - size * sin(angle + .5)
-                )
-                val path = Path().apply {
-                    moveTo(to.first, to.second)
-                    lineTo(left.first.toFloat(), left.second.toFloat())
-                    lineTo(right.first.toFloat(), right.second.toFloat())
-                    close()
+                    val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
+                    val size = 18.dp().toDouble()
+                    val left = Pair(
+                        to.first.toDouble() - size * cos(angle - .5),
+                        to.second.toDouble() - size * sin(angle - .5)
+                    )
+                    val right = Pair(
+                        to.first.toDouble() - size * cos(angle + .5),
+                        to.second.toDouble() - size * sin(angle + .5)
+                    )
+                    val arrowHead = Path().apply {
+                        moveTo(to.first, to.second)
+                        lineTo(left.first.toFloat(), left.second.toFloat())
+                        lineTo(right.first.toFloat(), right.second.toFloat())
+                        close()
+                    }
+                    paint.style = Paint.Style.FILL
+                    canvas.drawPath(arrowHead, paint)
+                    canvas.drawCircle(from.first, from.second, 5.dp(), paint)
                 }
-                paint.style = Paint.Style.FILL
-                canvas.drawPath(path, paint)
-                canvas.drawCircle(from.first, from.second, 5.dp(), paint)
             }
         }
 

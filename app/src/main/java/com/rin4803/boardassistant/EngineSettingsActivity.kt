@@ -73,14 +73,11 @@ class EngineSettingsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textColor)
         })
-        page.addView(description("เลือกเกมและกติกาก่อน ส่วนการปรับแต่งอื่นอยู่ในหมวดด้านล่าง"))
+        page.addView(description("แอปนี้รองรับเฉพาะหมากฮอสไทย 8×8 ส่วนการตั้งค่าการอ่านและแสดงผลอยู่ด้านล่าง"))
 
         val gameCard = card().apply {
             addView(sectionTitle("เกมที่กำลังเล่น"))
-            val gameOptions = listOf(
-                "chess" to "หมากรุก",
-                "checkers" to "หมากฮอส"
-            )
+            val gameOptions = listOf("checkers" to "หมากฮอสไทย")
             val savedMode = GameRules.mode(prefs)
             addSpinner(
                 this,
@@ -112,7 +109,7 @@ class EngineSettingsActivity : Activity() {
                 GameRules.chessVariants.first { it.id == chessVariant }.description
             )
 
-            addSectionTitle(checkersRuleSection, "กติกาหมากฮอส")
+            addSectionTitle(checkersRuleSection, "กติกาหมากฮอสไทย")
             val checkersVariant = GameRules.variantId(prefs, GameRules.MODE_CHECKERS)
             addSpinner(
                 checkersRuleSection,
@@ -154,11 +151,11 @@ class EngineSettingsActivity : Activity() {
             textSize = 14f
             setTextColor(textColor)
         }
-        val savedDepth = prefs.getInt("depth", 6).coerceIn(1, 18)
+        val savedDepth = prefs.getInt("depth", 5).coerceIn(1, 8)
         depthLabel.text = "ระดับ $savedDepth"
         analysisSection.addView(depthLabel)
         analysisSection.addView(SeekBar(this).apply {
-            max = 17
+            max = 7
             progress = savedDepth - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -172,8 +169,8 @@ class EngineSettingsActivity : Activity() {
         })
         analysisSection.addView(sectionTitle("ฝั่งที่ฉันเล่น"))
         val sideOptions = listOf(
-            "auto" to "อัตโนมัติ",
-            "white" to "ขาว",
+            "auto" to "อัตโนมัติ (ฝั่งล่างของกระดาน)",
+            "red" to "แดง",
             "black" to "ดำ"
         )
         val savedSide = prefs.getString("player_side", "auto")
@@ -185,7 +182,7 @@ class EngineSettingsActivity : Activity() {
             prefs.edit().putString("player_side", sideOptions[index].first).apply()
         }
         analysisSection.addView(sectionTitle("ตาที่ถึงคิวเดิน"))
-        val turnOptions = listOf("auto" to "อัตโนมัติ (เริ่มตามฝั่งที่เล่น)", "white" to "ฝ่ายขาว", "black" to "ฝ่ายดำ")
+        val turnOptions = listOf("auto" to "อัตโนมัติ (เริ่มตามฝั่งที่เล่น)", "red" to "ฝ่ายแดง", "black" to "ฝ่ายดำ")
         val savedTurn = prefs.getString("side_to_move", "auto")
         addSpinner(analysisSection, turnOptions.map { it.second }, turnOptions.indexOfFirst { it.first == savedTurn }.coerceAtLeast(0)) { index ->
             prefs.edit().putString("side_to_move", turnOptions[index].first).apply()
