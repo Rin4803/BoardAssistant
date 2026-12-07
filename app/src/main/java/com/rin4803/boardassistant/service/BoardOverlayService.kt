@@ -44,7 +44,9 @@ class BoardOverlayService : Service() {
                         intent.getStringExtra("pieces").orEmpty(),
                         intent.getStringExtra("gameMode").orEmpty(),
                         intent.getStringExtra("ruleLabel").orEmpty(),
-                        intent.getStringExtra("analysisStatus").orEmpty()
+                        intent.getStringExtra("analysisStatus").orEmpty(),
+                        intent.getBooleanExtra("boardFlipped", false),
+                        intent.getStringExtra("positionKey") ?: intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 BoardFrameProcessor.ACTION_ANALYSIS, ScreenCaptureService.ACTION_ANALYSIS -> {
@@ -53,7 +55,8 @@ class BoardOverlayService : Service() {
                         intent.getFloatExtra("top", -1f),
                         intent.getFloatExtra("right", -1f),
                         intent.getFloatExtra("bottom", -1f),
-                        intent.getStringArrayListExtra("moves") ?: arrayListOf()
+                        intent.getStringArrayListExtra("moves") ?: arrayListOf(),
+                        intent.getStringExtra("positionKey") ?: intent.getStringExtra("fen").orEmpty()
                     )
                 }
                 FloatingMenuService.ACTION_OVERLAY_OPTIONS -> view.invalidate()
@@ -112,6 +115,9 @@ class BoardOverlayService : Service() {
         private var gameMode = "chess"
         private var pieces = ""
         private var piecesComplete = false
+        private var boardFlipped = false
+        private var positionFen: String = ""
+        private var analysisFen: String = ""
         private var moves: List<String> = emptyList()
 
         fun update(
@@ -128,8 +134,16 @@ class BoardOverlayService : Service() {
             pieceRows: String,
             selectedGameMode: String,
             selectedRule: String,
-            status: String
+            status: String,
+            flipped: Boolean,
+            newFen: String
         ) {
+            if (newFen != positionFen) {
+                moves = emptyList()
+                analysisRect = RectF()
+                analysisFen = ""
+            }
+            positionFen = newFen
             boardRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
             } else {
@@ -139,6 +153,7 @@ class BoardOverlayService : Service() {
             gameMode = selectedGameMode
             pieces = pieceRows
             piecesComplete = complete
+            boardFlipped = flipped
             if (boardRect.isEmpty) {
                 moves = emptyList()
                 analysisRect = RectF()
@@ -158,29 +173,44 @@ class BoardOverlayService : Service() {
             invalidate()
         }
 
-        fun setAnalysis(left: Float, top: Float, right: Float, bottom: Float, newMoves: ArrayList<String>) {
+        fun setAnalysis(
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+            newMoves: ArrayList<String>,
+            analysedFen: String
+        ) {
+            if (analysedFen.isBlank() || analysedFen != positionFen) {
+                moves = emptyList()
+                analysisRect = RectF()
+                analysisFen = ""
+                invalidate()
+                return
+            }
+            analysisFen = analysedFen
             analysisRect = if (left >= 0f && right > left && bottom > top) {
                 RectF(left, top, right, bottom)
             } else {
                 RectF()
             }
-            moves = newMoves.filter { it.length >= 4 && it[0] in 'a'..'j' && it[1] in '1'..'9' }
+            moves = newMoves.filter { isValidMove(it) }
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             drawBoardGrid(canvas)
-            if (piecesComplete && boardSize == 8 && gameMode != "checkers" &&
+            if (piecesComplete && boardSize in 8..10 &&
                 context.getSharedPreferences("floating_menu", MODE_PRIVATE).getBoolean("pieces_on", true)
             ) {
-                drawPieces(canvas)
+                if (gameMode == "checkers") drawCheckersPieces(canvas) else if (boardSize == 8) drawChessPieces(canvas)
             }
 
             val arrowsEnabled = context.getSharedPreferences("floating_menu", MODE_PRIVATE)
                 .getBoolean("arrows_on", true)
-            val arrowBoard = if (!analysisRect.isEmpty) analysisRect else boardRect
-            if (arrowsEnabled && gameMode != "checkers" && !arrowBoard.isEmpty) {
+            val arrowBoard = boardRect
+            if (arrowsEnabled && !arrowBoard.isEmpty) {
                 drawArrows(canvas, arrowBoard)
             }
             drawStatus(canvas)
@@ -200,7 +230,7 @@ class BoardOverlayService : Service() {
             }
         }
 
-        private fun drawPieces(canvas: Canvas) {
+        private fun drawChessPieces(canvas: Canvas) {
             val rows = pieces.split("/")
             if (rows.size != 8 || rows.any { it.length != 8 }) return
             paint.style = Paint.Style.FILL
@@ -217,13 +247,60 @@ class BoardOverlayService : Service() {
                     'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
                     else -> continue
                 }
-                val x = boardRect.left + boardRect.width() * (col + 0.5f) / 8f
-                val y = boardRect.top + boardRect.height() * (row + 0.5f) / 8f - (paint.ascent() + paint.descent()) / 2f
+                val displayCol = if (boardFlipped) 7 - col else col
+                val displayRow = if (boardFlipped) 7 - row else row
+                val x = boardRect.left + boardRect.width() * (displayCol + 0.5f) / 8f
+                val y = boardRect.top + boardRect.height() * (displayRow + 0.5f) / 8f - (paint.ascent() + paint.descent()) / 2f
                 paint.color = if (piece.isUpperCase()) 0xFFF8F6EE.toInt() else 0xFF171522.toInt()
                 canvas.drawText(glyph, x, y, paint)
             }
             paint.clearShadowLayer()
             paint.textAlign = Paint.Align.LEFT
+        }
+
+
+        private fun drawCheckersPieces(canvas: Canvas) {
+            val rows = pieces.split("/")
+            if (rows.size != boardSize || rows.any { it.length != boardSize }) return
+            val cellWidth = boardRect.width() / boardSize.toFloat()
+            val cellHeight = boardRect.height() / boardSize.toFloat()
+            val pieceSize = minOf(cellWidth, cellHeight)
+            val radius = pieceSize * 0.32f
+
+            for (row in 0 until boardSize) for (col in 0 until boardSize) {
+                val piece = rows[row][col]
+                if (piece !in "wWbB") continue
+                val isRed = piece == 'w' || piece == 'W'
+                val isKing = piece == 'W' || piece == 'B'
+                val displayCol = if (boardFlipped) boardSize - 1 - col else col
+                val displayRow = if (boardFlipped) boardSize - 1 - row else row
+                val cx = boardRect.left + cellWidth * (displayCol + 0.5f)
+                val cy = boardRect.top + cellHeight * (displayRow + 0.5f)
+
+                paint.style = Paint.Style.FILL
+                paint.setShadowLayer(3.dp(), 1.dp(), 2.dp(), Color.BLACK)
+                paint.color = if (isRed) 0xFFE85B61.toInt() else 0xFF20232D.toInt()
+                canvas.drawCircle(cx, cy, radius, paint)
+
+                paint.clearShadowLayer()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.dp()
+                paint.color = if (isRed) 0xFFFFC2C4.toInt() else 0xFFB7C0D2.toInt()
+                canvas.drawCircle(cx, cy, radius, paint)
+
+                if (isKing) {
+                    paint.style = Paint.Style.FILL
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = pieceSize * 0.42f
+                    paint.typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+                    paint.color = 0xFFFFE39A.toInt()
+                    val crown = "♛"
+                    val baseline = cy - (paint.ascent() + paint.descent()) / 2f
+                    canvas.drawText(crown, cx, baseline, paint)
+                }
+                paint.textAlign = Paint.Align.LEFT
+            }
+            paint.clearShadowLayer()
         }
 
         private fun drawStatus(canvas: Canvas) {
@@ -251,48 +328,72 @@ class BoardOverlayService : Service() {
             }
         }
 
+        private fun isValidMove(move: String): Boolean {
+            if (move.contains("-")) {
+                val squares = move.split("-")
+                return squares.size >= 2 && squares.all {
+                    Regex("^[a-j](10|[1-9])$").matches(it)
+                }
+            }
+            return move.length >= 4 && move[0] in 'a'..'h' &&
+                move[1] in '1'..'8' && move[2] in 'a'..'h' && move[3] in '1'..'8'
+        }
+
         private fun drawArrows(canvas: Canvas, board: RectF) {
             for ((index, move) in moves.take(3).withIndex()) {
-                val from = squarePoint(board, move.substring(0, 2))
-                val to = squarePoint(board, move.substring(2, 4))
+                val squares = if (move.contains("-")) {
+                    move.split("-")
+                } else {
+                    listOf(move.substring(0, 2), move.substring(2, 4))
+                }
+                if (squares.size < 2) continue
                 paint.color = if (index == 0) 0xEE20A5F8.toInt() else 0xDD7CC8FF.toInt()
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = (if (index == 0) 8 else 5).dp()
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeJoin = Paint.Join.ROUND
-                canvas.drawLine(from.first, from.second, to.first, to.second, paint)
 
-                val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
-                val size = 18.dp().toDouble()
-                val left = Pair(
-                    to.first.toDouble() - size * cos(angle - .5),
-                    to.second.toDouble() - size * sin(angle - .5)
-                )
-                val right = Pair(
-                    to.first.toDouble() - size * cos(angle + .5),
-                    to.second.toDouble() - size * sin(angle + .5)
-                )
-                val path = Path().apply {
-                    moveTo(to.first, to.second)
-                    lineTo(left.first.toFloat(), left.second.toFloat())
-                    lineTo(right.first.toFloat(), right.second.toFloat())
-                    close()
+                for (segment in 1 until squares.size) {
+                    val from = squarePoint(board, squares[segment - 1])
+                    val to = squarePoint(board, squares[segment])
+                    canvas.drawLine(from.first, from.second, to.first, to.second, paint)
+                    canvas.drawCircle(from.first, from.second, 5.dp(), paint)
+                    if (segment == squares.lastIndex) {
+                        val angle = atan2((to.second - from.second).toDouble(), (to.first - from.first).toDouble())
+                        val size = 18.dp().toDouble()
+                        val left = Pair(
+                            to.first.toDouble() - size * cos(angle - .5),
+                            to.second.toDouble() - size * sin(angle - .5)
+                        )
+                        val right = Pair(
+                            to.first.toDouble() - size * cos(angle + .5),
+                            to.second.toDouble() - size * sin(angle + .5)
+                        )
+                        val path = Path().apply {
+                            moveTo(to.first, to.second)
+                            lineTo(left.first.toFloat(), left.second.toFloat())
+                            lineTo(right.first.toFloat(), right.second.toFloat())
+                            close()
+                        }
+                        paint.style = Paint.Style.FILL
+                        canvas.drawPath(path, paint)
+                    }
                 }
-                paint.style = Paint.Style.FILL
-                canvas.drawPath(path, paint)
-                canvas.drawCircle(from.first, from.second, 5.dp(), paint)
             }
         }
 
         private fun squarePoint(board: RectF, square: String): Pair<Float, Float> {
-            val file = square[0] - 'a'
-            val rank = square[1] - '0'
+            val match = Regex("^([a-j])(10|[1-9])$").matchEntire(square)
+                ?: return Pair(board.centerX(), board.centerY())
+            val file = match.groupValues[1][0] - 'a'
+            val rank = match.groupValues[2].toIntOrNull() ?: return Pair(board.centerX(), board.centerY())
             if (file !in 0 until boardSize || rank !in 1..boardSize) {
                 return Pair(board.centerX(), board.centerY())
             }
-            val row = boardSize - rank
+            val displayCol = if (boardFlipped) boardSize - 1 - file else file
+            val row = if (boardFlipped) rank - 1 else boardSize - rank
             return Pair(
-                board.left + board.width() * (file + .5f) / boardSize.toFloat(),
+                board.left + board.width() * (displayCol + .5f) / boardSize.toFloat(),
                 board.top + board.height() * (row + .5f) / boardSize.toFloat()
             )
         }

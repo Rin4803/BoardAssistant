@@ -21,6 +21,9 @@ object GameRules {
     const val KEY_GAME_MODE = "game_mode"
     const val KEY_CHESS_VARIANT = "chess_variant"
     const val KEY_CHECKERS_VARIANT = "checkers_variant"
+    const val KEY_AUTO_DETECT_GAME = "auto_detect_game"
+
+    fun autoDetectEnabled(preferences: SharedPreferences): Boolean = false
 
     data class RuleOption(
         val id: String,
@@ -54,68 +57,28 @@ object GameRules {
         RuleOption(
             CHECKERS_THAI,
             "หมากฮอสไทย",
-            "กระดาน 8×8 ฝ่ายละ 8 ตัว: บังคับกิน, กินต่อเนื่อง และฮอสเดินทแยงได้ไกล",
+            "กระดาน 8×8 ฝ่ายละ 8 ตัว: บังคับกิน, กินต่อเนื่อง, เบี้ยกินไปข้างหน้า และฮอสเดินทแยงได้ไกล",
             8
-        ),
-        RuleOption(
-            CHECKERS_ENGLISH,
-            "English / American Checkers",
-            "กระดาน 8×8 ฝ่ายละ 12 ตัว: เบี้ยเดินและกินไปข้างหน้า ฮอสเดินครั้งละ 1 ช่อง",
-            8
-        ),
-        RuleOption(
-            CHECKERS_INTERNATIONAL,
-            "International Draughts",
-            "กระดาน 10×10 ฝ่ายละ 20 ตัว: เบี้ยกินหน้าและหลัง, ฮอสบิน และต้องเลือกทางกินมากที่สุด",
-            10
         )
     )
 
-    fun mode(preferences: SharedPreferences): String =
-        preferences.getString(KEY_GAME_MODE, MODE_CHESS)
-            ?.takeIf { it == MODE_CHESS || it == MODE_CHECKERS }
-            ?: MODE_CHESS
+    /** This build is dedicated to Thai Makhos; legacy game preferences are ignored. */
+    fun mode(preferences: SharedPreferences): String = MODE_CHECKERS
 
-    fun variantId(preferences: SharedPreferences, gameMode: String = mode(preferences)): String {
-        return if (gameMode == MODE_CHECKERS) {
-            preferences.getString(KEY_CHECKERS_VARIANT, CHECKERS_THAI)
-                ?.takeIf { id -> checkersVariants.any { it.id == id } }
-                ?: CHECKERS_THAI
-        } else {
-            preferences.getString(KEY_CHESS_VARIANT, CHESS_INTERNATIONAL)
-                ?.takeIf { id -> chessVariants.any { it.id == id } }
-                ?: CHESS_INTERNATIONAL
-        }
-    }
+    fun variantId(preferences: SharedPreferences, gameMode: String = MODE_CHECKERS): String =
+        CHECKERS_THAI
 
-    fun selectedOption(preferences: SharedPreferences, gameMode: String = mode(preferences)): RuleOption {
-        val options = if (gameMode == MODE_CHECKERS) checkersVariants else chessVariants
-        val id = variantId(preferences, gameMode)
-        return options.firstOrNull { it.id == id } ?: options.first()
-    }
+    fun selectedOption(preferences: SharedPreferences, gameMode: String = MODE_CHECKERS): RuleOption =
+        checkersVariants.first()
 
-    fun boardSize(preferences: SharedPreferences): Int =
-        selectedOption(preferences).boardSize
+    fun boardSize(preferences: SharedPreferences): Int = 8
 
-    fun modeTitle(gameMode: String): String =
-        if (gameMode == MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
+    fun modeTitle(gameMode: String): String = "หมากฮอสไทย"
 
-    /**
-     * This app currently has a chess-only piece recognizer and Stockfish chess engine.
-     * Returning false prevents checkers/Thai chess/Chess960 from being sent as standard chess.
-     */
-    fun supportsCurrentAnalysis(preferences: SharedPreferences): Boolean {
-        return mode(preferences) == MODE_CHESS &&
-            variantId(preferences, MODE_CHESS) == CHESS_INTERNATIONAL
-    }
+    fun supportsCurrentAnalysis(preferences: SharedPreferences): Boolean = false
 
-    fun analysisAvailability(preferences: SharedPreferences): String {
-        val gameMode = mode(preferences)
-        val option = selectedOption(preferences, gameMode)
-        return if (supportsCurrentAnalysis(preferences)) {
-            "Stockfish พร้อมวิเคราะห์หมากรุกสากล แต่การอ่านตัวหมากอัตโนมัติรุ่นนี้ยังจำกัดชุดภาพ Chess.com และต้องอ่านครบ 64 ช่อง"
-        } else {
-            "เลือกแล้ว: ${modeTitle(gameMode)} / ${option.title} — ระบบอ่านหมากและ Engine สำหรับกติกานี้ยังอยู่ระหว่างพัฒนา"
-        }
-    }
+    fun supportsCheckersAnalysis(preferences: SharedPreferences): Boolean = true
+
+    fun analysisAvailability(preferences: SharedPreferences): String =
+        "ระบบวิเคราะห์หมากฮอสไทยพร้อมใช้งานแบบออฟไลน์ • กระดาน 8×8 • บังคับกินและกินต่อเนื่อง"
 }

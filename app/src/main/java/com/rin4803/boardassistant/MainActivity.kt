@@ -23,6 +23,7 @@ import com.rin4803.boardassistant.service.BoardOverlayService
 import com.rin4803.boardassistant.service.FloatingMenuService
 import com.rin4803.boardassistant.service.ForegroundAppService
 import com.rin4803.boardassistant.capture.ScreenCaptureService
+import com.rin4803.boardassistant.capture.BoardFrameProcessor
 import java.util.Locale
 
 /**
@@ -58,7 +59,7 @@ class MainActivity : Activity() {
                     foregroundAppLabel = intent.getStringExtra("label")
                     refreshHome()
                 }
-                ScreenCaptureService.ACTION_BOARD -> updateBoardResult(intent)
+                ScreenCaptureService.ACTION_BOARD, BoardFrameProcessor.ACTION_BOARD -> updateBoardResult(intent)
             }
         }
     }
@@ -85,6 +86,7 @@ class MainActivity : Activity() {
         val filter = IntentFilter().apply {
             addAction(ForegroundAppService.ACTION_FOREGROUND_APP)
             addAction(ScreenCaptureService.ACTION_BOARD)
+            addAction(BoardFrameProcessor.ACTION_BOARD)
         }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -107,7 +109,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         heading.addView(TextView(this).apply {
-            text = "♞"
+            text = "●"
             textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -124,7 +126,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         titleColumn.addView(TextView(this).apply {
-            text = "ผู้ช่วยอ่านกระดานแบบออฟไลน์"
+            text = "ผู้ช่วยวิเคราะห์หมากฮอสไทยแบบออฟไลน์"
             textSize = 13f
             setTextColor(0xFFB8BECC.toInt())
         })
@@ -141,7 +143,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(5), 0, dp(3))
         }
         statusCard.addView(statusTitle)
-        statusSummary = bodyText("เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่")
+        statusSummary = bodyText("เริ่มอ่านเพื่อค้นหากระดานหมากฮอสไทยในแอปที่เปิดอยู่")
         statusCard.addView(statusSummary)
         startButton = actionButton("เริ่มอ่านกระดาน", true) { handleMainAction() }
         statusCard.addView(startButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
@@ -202,7 +204,7 @@ class MainActivity : Activity() {
         boardCard.addView(boardDetails)
         page.addView(boardCard, sectionParams())
 
-        val footer = bodyText("BoardAssistant อ่านหน้าจอและแสดงคำแนะนำเท่านั้น ไม่แตะหรือเดินหมากแทนผู้เล่น")
+        val footer = bodyText("BoardAssistant อ่านกระดานหมากฮอสไทยและแสดงคำแนะนำเท่านั้น ไม่แตะหรือเดินหมากแทนผู้เล่น")
         footer.gravity = Gravity.CENTER
         footer.textSize = 12f
         footer.setPadding(dp(8), dp(4), dp(8), dp(8))
@@ -231,7 +233,7 @@ class MainActivity : Activity() {
         }
 
         val mode = intent.getStringExtra("gameMode").orEmpty()
-        val gameTitle = if (mode == GameRules.MODE_CHECKERS) "หมากฮอส" else "หมากรุก"
+        val gameTitle = "หมากฮอสไทย"
         val ruleLabel = intent.getStringExtra("ruleLabel").orEmpty()
         boardDetails.text = buildString {
             append(gameTitle)
@@ -247,6 +249,18 @@ class MainActivity : Activity() {
             } else {
                 append("ช่องที่ยังอ่านไม่ได้: ").append(unknown).append('\n')
             }
+            val readerSource = intent.getStringExtra("readerSource").orEmpty()
+            append("แหล่งอ่าน: ").append(
+                when (readerSource) {
+                    "accessibility-fen" -> "Accessibility / FEN"
+                    "accessibility-squares" -> "Accessibility / ช่องกระดาน"
+                    "screenshot-template" -> "Screenshot / Template"
+                    else -> readerSource.ifBlank { "ยังไม่ทราบ" }
+                }
+            ).append('\n')
+            val readerPackage = intent.getStringExtra("readerPackage").orEmpty()
+            if (readerPackage.isNotBlank()) append("เกม: ").append(readerPackage).append('\n')
+            append("มุมมองกระดาน: ").append(if (intent.getBooleanExtra("boardFlipped", false)) "กลับด้าน" else "ปกติ").append('\n')
             append("FEN: ").append(intent.getStringExtra("fen").orEmpty()).append('\n')
             append("ตำแหน่งหมาก: ").append(intent.getStringExtra("pieces").orEmpty()).append('\n')
             append("กริด: ").append(intent.getStringExtra("grid").orEmpty())
@@ -256,7 +270,7 @@ class MainActivity : Activity() {
     private fun refreshEngineAvailability() {
         if (!::engineStatus.isInitialized) return
         if (!GameRules.supportsCurrentAnalysis(analysisPrefs)) {
-            engineStatus.text = "ระบบวิเคราะห์พร้อมเมื่อเลือกหมากรุกสากล"
+            engineStatus.text = "ระบบวิเคราะห์หมากฮอสไทยพร้อมใช้งานแบบออฟไลน์"
             return
         }
         if (engineReady) { engineStatus.text = "ระบบวิเคราะห์พร้อมใช้งาน"; return }
@@ -351,9 +365,9 @@ class MainActivity : Activity() {
             !captureActive && !isAccessibilityEnabled() -> "ต้องเปิด Accessibility เพื่ออ่านหน้าจอ"
             captureActive && scanning -> "กำลังอ่านหน้าจอผ่าน Screen Capture"
             foregroundAppLabel != null && active && scanning -> "กำลังติดตาม ${foregroundAppLabel}"
-            active && scanning -> "เปิดแอปหมากรุกหรือหมากฮอสเพื่อค้นหากระดาน"
+            active && scanning -> "เปิดแอปหมากฮอสเพื่อค้นหากระดาน"
             active -> "การอ่านถูกพักไว้ แตะปุ่มด้านล่างเพื่ออ่านต่อ"
-            else -> "เริ่มอ่านเพื่อค้นหากระดานในแอปที่เปิดอยู่"
+            else -> "เริ่มอ่านเพื่อค้นหากระดานหมากฮอสไทย"
         }
         startButton.text = when {
             !active -> "เริ่มอ่านกระดาน"
