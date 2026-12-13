@@ -9,19 +9,17 @@ class EngineManager(private val context: Context) {
         val prefs = context.getSharedPreferences("analysis_settings", Context.MODE_PRIVATE)
         val mode = AnalysisMode.forId(prefs.getString(AnalysisMode.KEY, AnalysisMode.DEFAULT_ID))
 
-        // Keep the existing depth control as an optional ceiling for people upgrading
-        // from older builds. New installs use the selected preset's own depth.
-        val depthCeiling = if (prefs.contains("depth")) {
-            prefs.getInt("depth", mode.depth).coerceIn(1, 18)
+        // Presets own their depth and line count. The legacy depth and top-three
+        // controls remain available in Custom mode without weakening the presets.
+        val depth = if (mode.id == AnalysisMode.CUSTOM_ID) {
+            prefs.getInt("depth", 14).coerceIn(1, 18)
         } else {
             mode.depth
         }
-        val depth = minOf(mode.depth, depthCeiling)
-        val showTopThree = prefs.getBoolean("top3", false)
         val multiPv = if (mode.id == AnalysisMode.CUSTOM_ID) {
-            if (showTopThree) 3 else 1
+            if (prefs.getBoolean("top3", false)) 3 else 1
         } else {
-            maxOf(mode.multiPv, if (showTopThree) 3 else 1)
+            mode.multiPv
         }
         val moveTimeMs = mode.moveTimeMs
 
