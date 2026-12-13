@@ -14,6 +14,8 @@ import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import com.rin4803.boardassistant.capture.BoardFrameProcessor
+import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.vision.AccessibilityBoardReader
 import java.util.concurrent.Executors
 
 class ForegroundAppService : AccessibilityService() {
@@ -21,14 +23,61 @@ class ForegroundAppService : AccessibilityService() {
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private var processor: BoardFrameProcessor? = null
     private var foregroundPackage: String? = null
+    @Volatile private var latestAccessibilityReading: AccessibilityBoardReader.Reading? = null
+    @Volatile private var latestAccessibilityPackage: String? = null
+    @Volatile private var latestAccessibilityReadAt = 0L
+    private var screenshotAccessibilityReading: AccessibilityBoardReader.Reading? = null
+    private var screenshotAccessibilityReadAt = 0L
+    private var screenshotRequestedPackage: String? = null
+    private var lastNodeReadAt = 0L
     private var screenshotPending = false
     private var scanEnabled = true
     private var scanReceiverRegistered = false
 
     private val scanReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != FloatingMenuService.ACTION_SCAN) return
-            setScanningEnabled(intent.getBooleanExtra("enabled", true))
+            when (intent?.action) {
+                FloatingMenuService.ACTION_SCAN ->
+                    setScanningEnabled(intent.getBooleanExtra("enabled", true))
+                FloatingMenuService.ACTION_OVERLAY_OPTIONS -> {
+                    val pkg = foregroundPackage
+                    val root = rootInActiveWindow
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (root != null) {
+                        try {
+                            if (pkg != null && root.packageName?.toString() == pkg) {
+                                val analysisPreferences = getSharedPreferences("analysis_settings", MODE_PRIVATE)
+                                val selectedGameMode = if (GameRules.autoDetectEnabled(analysisPreferences)) {
+                                    null
+                                } else {
+                                    GameRules.mode(analysisPreferences)
+                                }
+                                latestAccessibilityReading = runCatching {
+                                    AccessibilityBoardReader.read(root, pkg, selectedGameMode)
+                                }.getOrNull()
+                                latestAccessibilityPackage = pkg
+                                latestAccessibilityReadAt = now
+                                lastNodeReadAt = now
+                            } else if (pkg == null) {
+                                latestAccessibilityReading = null
+                                latestAccessibilityPackage = null
+                                latestAccessibilityReadAt = 0L
+                                lastNodeReadAt = 0L
+                            }
+                        } finally {
+                            root.recycle()
+                        }
+                    } else {
+                        latestAccessibilityReading = null
+                        latestAccessibilityPackage = null
+                        latestAccessibilityReadAt = 0L
+                        lastNodeReadAt = 0L
+                    }
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
+                }
+            }
         }
     }
 
@@ -60,7 +109,10 @@ class ForegroundAppService : AccessibilityService() {
 
     private fun registerScanReceiver() {
         if (scanReceiverRegistered) return
-        val filter = IntentFilter(FloatingMenuService.ACTION_SCAN)
+        val filter = IntentFilter().apply {
+            addAction(FloatingMenuService.ACTION_SCAN)
+            addAction(FloatingMenuService.ACTION_OVERLAY_OPTIONS)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(scanReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -72,6 +124,14 @@ class ForegroundAppService : AccessibilityService() {
 
     private fun setScanningEnabled(enabled: Boolean) {
         scanEnabled = enabled
+        if (!enabled) {
+            latestAccessibilityReading = null
+            latestAccessibilityPackage = null
+            latestAccessibilityReadAt = 0L
+            screenshotAccessibilityReading = null
+            screenshotAccessibilityReadAt = 0L
+            screenshotRequestedPackage = null
+        }
         handler.removeCallbacks(screenshotLoop)
         if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             handler.post(screenshotLoop)
@@ -93,6 +153,13 @@ class ForegroundAppService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName) return
+
+        if (foregroundPackage != pkg) {
+            latestAccessibilityReading = null
+            latestAccessibilityPackage = null
+            latestAccessibilityReadAt = 0L
+            lastNodeReadAt = 0L
+        }
         foregroundPackage = pkg
 
         val app = try {
@@ -100,21 +167,60 @@ class ForegroundAppService : AccessibilityService() {
         } catch (_: Exception) {
             pkg
         }
+
+        val now = android.os.SystemClock.elapsedRealtime()
         val root = rootInActiveWindow
         val summary = StringBuilder()
-        collectText(root, summary, 0)
+        try {
+            // Accessibility events can arrive many times per frame. Limit tree walks while
+            // still refreshing quickly enough to catch a move before the next screenshot.
+            if (scanEnabled && root != null && now - lastNodeReadAt >= 250L) {
+                lastNodeReadAt = now
+                val analysisPreferences = getSharedPreferences("analysis_settings", MODE_PRIVATE)
+                val selectedGameMode = if (GameRules.autoDetectEnabled(analysisPreferences)) {
+                    null
+                } else {
+                    GameRules.mode(analysisPreferences)
+                }
+                val reading = AccessibilityBoardReader.read(root, pkg, selectedGameMode)
+                if (reading != null && reading.complete) {
+                    latestAccessibilityReading = reading
+                    latestAccessibilityPackage = pkg
+                    latestAccessibilityReadAt = now
+                } else {
+                    // A partial or transitioning accessibility tree must never reuse the
+                    // previous position; doing so could display an arrow for a stale move.
+                    latestAccessibilityReading = null
+                    latestAccessibilityPackage = null
+                    latestAccessibilityReadAt = 0L
+                }
+            }
+            if (scanEnabled) collectText(root, summary, 0)
+        } finally {
+            root?.let {
+                @Suppress("DEPRECATION")
+                it.recycle()
+            }
+        }
+
         sendBroadcast(
             Intent(ACTION_FOREGROUND_APP).setPackage(packageName)
                 .putExtra("package", pkg)
                 .putExtra("label", app)
                 .putExtra("windowClass", event.className?.toString() ?: "")
                 .putExtra("contentSummary", summary.toString().take(1200))
+                .putExtra("accessibilityBoardReady", latestAccessibilityPackage == pkg && latestAccessibilityReading != null)
+                .putExtra("accessibilityBoardSource", latestAccessibilityReading?.source.orEmpty())
         )
     }
 
     private fun requestScreenshot() {
         if (!scanEnabled || screenshotPending || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         screenshotPending = true
+        val requestTime = android.os.SystemClock.elapsedRealtime()
+        screenshotAccessibilityReading = latestAccessibilityReading
+        screenshotAccessibilityReadAt = latestAccessibilityReadAt
+        screenshotRequestedPackage = foregroundPackage
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, screenshotExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
@@ -124,15 +230,29 @@ class ForegroundAppService : AccessibilityService() {
                     val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                     wrapped?.recycle()
                     hardware.close()
-                    if (scanEnabled && bitmap != null) processor?.process(bitmap) else bitmap?.recycle()
+                    val reading = screenshotAccessibilityReading?.takeIf {
+                        screenshotRequestedPackage == foregroundPackage &&
+                            screenshotRequestedPackage == it.sourcePackage &&
+                            requestTime - screenshotAccessibilityReadAt in 0..1600L
+                    }
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
+                    if (scanEnabled && bitmap != null) processor?.process(bitmap, reading) else bitmap?.recycle()
                 }
 
                 override fun onFailure(errorCode: Int) {
                     screenshotPending = false
+                    screenshotAccessibilityReading = null
+                    screenshotAccessibilityReadAt = 0L
+                    screenshotRequestedPackage = null
                 }
             })
         } catch (_: Exception) {
             screenshotPending = false
+            screenshotAccessibilityReading = null
+            screenshotAccessibilityReadAt = 0L
+            screenshotRequestedPackage = null
         }
     }
 
@@ -147,7 +267,13 @@ class ForegroundAppService : AccessibilityService() {
         if (text.isNotEmpty()) out.append(text).append(' ')
         if (desc.isNotEmpty()) out.append(desc).append(' ')
         for (i in 0 until node.childCount) {
-            collectText(node.getChild(i), out, depth + 1)
+            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+            try {
+                collectText(child, out, depth + 1)
+            } finally {
+                @Suppress("DEPRECATION")
+                child.recycle()
+            }
         }
     }
 
@@ -164,6 +290,9 @@ class ForegroundAppService : AccessibilityService() {
             scanReceiverRegistered = false
         }
         screenshotExecutor.shutdownNow()
+        latestAccessibilityReading = null
+        latestAccessibilityPackage = null
+        screenshotAccessibilityReading = null
         processor?.close()
         super.onDestroy()
     }

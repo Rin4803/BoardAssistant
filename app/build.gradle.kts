@@ -4,7 +4,7 @@ plugins {
 }
 
 android { namespace = "com.rin4803.boardassistant"; compileSdk = 35
-    defaultConfig { applicationId = "com.rin4803.boardassistant"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "2.0.0-beta.1" }
+    defaultConfig { applicationId = "com.rin4803.boardassistant"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "2.0.0-beta.2" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 
