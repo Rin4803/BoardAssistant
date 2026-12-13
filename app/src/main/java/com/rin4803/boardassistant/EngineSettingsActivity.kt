@@ -21,6 +21,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.rin4803.boardassistant.capture.ScreenCaptureService
 import com.rin4803.boardassistant.engine.GameRules
+import com.rin4803.boardassistant.engine.AnalysisMode
 import com.rin4803.boardassistant.service.BoardOverlayService
 import com.rin4803.boardassistant.service.FloatingMenuService
 
@@ -149,12 +150,31 @@ class EngineSettingsActivity : Activity() {
 
         analysisSection = card()
         analysisSection.addView(description("ปรับเฉพาะเมื่อจำเป็น ค่าเริ่มต้นเหมาะกับการใช้งานทั่วไป"))
+        analysisSection.addView(sectionTitle("โหมดวิเคราะห์"))
+        val savedMode = AnalysisMode.forId(
+            prefs.getString(AnalysisMode.KEY, AnalysisMode.DEFAULT_ID)
+        )
+        val modeDescription = description(savedMode.description)
+        addSpinner(
+            analysisSection,
+            AnalysisMode.profiles.map { it.label },
+            AnalysisMode.profiles.indexOfFirst { it.id == savedMode.id }.coerceAtLeast(0)
+        ) { index ->
+            val selected = AnalysisMode.profiles[index]
+            prefs.edit().putString(AnalysisMode.KEY, selected.id).apply()
+            modeDescription.text = selected.description
+        }
+        analysisSection.addView(modeDescription)
+        analysisSection.addView(description(
+            "Normal ใช้ทรัพยากรน้อย, Strong เพิ่มเวลาคิดและตัวเลือก, Brilliant เน้นวิเคราะห์ลึก, " +
+                "Bullet Brilliant ลดเวลารอสำหรับเกมเร็ว ส่วนกำหนดเองใช้ตัวเลื่อนด้านล่าง"
+        ))
         analysisSection.addView(sectionTitle("ความละเอียดการวิเคราะห์"))
         val depthLabel = TextView(this).apply {
             textSize = 14f
             setTextColor(textColor)
         }
-        val savedDepth = prefs.getInt("depth", 6).coerceIn(1, 18)
+        val savedDepth = prefs.getInt("depth", 18).coerceIn(1, 18)
         depthLabel.text = "ระดับ $savedDepth"
         analysisSection.addView(depthLabel)
         analysisSection.addView(SeekBar(this).apply {

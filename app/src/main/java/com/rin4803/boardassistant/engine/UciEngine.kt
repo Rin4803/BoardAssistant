@@ -27,10 +27,29 @@ class UciEngine(private val executable: String) {
         if (changed) { send("isready"); waitFor("readyok", 3000) }
     }
 
-    @Synchronized fun analyse(fen: String, depth: Int, multiPv: Int = 1): List<EngineLine> {
+    @Synchronized fun analyse(
+        fen: String,
+        depth: Int,
+        multiPv: Int = 1,
+        moveTimeMs: Int = 0
+    ): List<EngineLine> {
         if (process?.isAlive != true && !start()) return emptyList()
-        configure(depth, multiPv); send("position fen $fen"); send("go depth ${depth.coerceIn(1, 18)}")
-        val lines = linkedMapOf<Int, EngineLine>(); val deadline = System.currentTimeMillis() + 12000
+
+        val safeDepth = depth.coerceIn(1, 18)
+        val safeMoveTime = moveTimeMs.coerceIn(0, 15_000)
+        configure(safeDepth, multiPv)
+        send("position fen $fen")
+        // UCI permits depth and movetime together; the engine stops when either limit is met.
+        val goCommand = if (safeMoveTime > 0) {
+            "go depth $safeDepth movetime $safeMoveTime"
+        } else {
+            "go depth $safeDepth"
+        }
+        send(goCommand)
+
+        val lines = linkedMapOf<Int, EngineLine>()
+        val waitBudget = if (safeMoveTime > 0) safeMoveTime + 2_500L else 12_000L
+        val deadline = System.currentTimeMillis() + waitBudget
         while (System.currentTimeMillis() < deadline) {
             val line = input?.readLine() ?: break
             if (line.startsWith("info ") && line.contains(" pv ")) parseInfo(line)?.let { lines[it.rank] = it }
