@@ -170,6 +170,9 @@ class EngineSettingsActivity : Activity() {
                 "Bullet Brilliant ลดเวลารอสำหรับเกมเร็ว ส่วนกำหนดเองใช้ตัวเลื่อนด้านล่าง"
         ))
         analysisSection.addView(sectionTitle("ความละเอียดการวิเคราะห์"))
+        analysisSection.addView(description(
+            "ตัวเลื่อนระดับความลึกและตัวเลือก 3 แนวจะมีผลเมื่อเลือกโหมดกำหนดเองเท่านั้น"
+        ))
         val depthLabel = TextView(this).apply {
             textSize = 14f
             setTextColor(textColor)
